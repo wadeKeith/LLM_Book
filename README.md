@@ -1,25 +1,29 @@
 # Large Language and Generative Foundation Models
 
-**Foundations, Systems, Alignment, and Applications**
+**Foundations, Systems, Alignment, and Applications**<br>大语言模型与生成式基础模型 · 基础、系统、对齐与应用
 
-大语言模型与生成式基础模型 · 基础、系统、对齐与应用
+Cheng Yin · 尹诚　[Home 主页](https://yincheng429.cn/LLM_Book/)　[Figures&nbsp;选读](https://yincheng429.cn/LLM_Book/#figures)
 
-Cheng Yin · 尹诚　[Project page / 项目主页](https://yincheng429.cn/LLM_Book/)　[Explore four figures / 看图选读](https://yincheng429.cn/LLM_Book/#figures)
+## PDF downloads · 下载
 
-## [Release v2026.12.26](https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.12.26) · 正式发布版
-
-| English edition | 中文版 | Visual atlas · 图表对照手册 |
+| English<br>英文版 | Chinese<br>中文版 | Atlas<br>图表手册 |
 | :---: | :---: | :---: |
-| [<img src="assets/cover-en.png" alt="English edition cover" width="225">](https://yincheng429.cn/LLM_Book/book/book.pdf) | [<img src="assets/cover-zh.png" alt="中文版封面" width="225">](https://yincheng429.cn/LLM_Book/book/book_zh.pdf) | [<img src="assets/cover-atlas.png" alt="中英图表对照手册封面" width="225">](https://yincheng429.cn/LLM_Book/book/atlas.pdf) |
-| 308 pages · 17 chapters | 319 页 · 17 章 | 153 pages · 中英对照 |
-| 84 figures · 50 tables | 84 幅图 · 67 张表 | 134 组中英图表 · 17 个实践案例 |
-| [Download PDF](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/book.pdf) | [下载中文 PDF](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/book_zh.pdf) | [下载图表手册 PDF](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/atlas.pdf) |
+| [<img src="assets/cover-en.png" alt="Read the English edition, 308 pages" width="225">](https://yincheng429.cn/LLM_Book/book/book.pdf) | [<img src="assets/cover-zh.png" alt="在线阅读中文版，319 页" width="225">](https://yincheng429.cn/LLM_Book/book/book_zh.pdf) | [<img src="assets/cover-atlas.png" alt="在线阅读中英图表对照手册，153 页" width="225">](https://yincheng429.cn/LLM_Book/book/atlas.pdf) |
+| 308 pp. | 319 页 | 153 页 |
+| **[GitHub](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/book.pdf "Download the English PDF")** | **[GitHub](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/book_zh.pdf "下载中文版 PDF")** | **[GitHub](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/atlas.pdf "下载中英图表对照手册 PDF")** |
+| [OSF mirror](https://osf.io/download/krsw9/?revision=2 "English edition on OSF") | [OSF备用](https://osf.io/download/6a2ed98f5005b3c2fef35ef4/?revision=2 "中文版备用下载") | [OSF备用](https://osf.io/download/6b2f934966e1caf090714818/?revision=1 "图表手册备用下载") |
 
-[Download the LaTeX and Python source / 下载源码包](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/LLM_Book-sources-v2026.12.26.zip) · [SHA-256 checksums](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/SHA256SUMS.txt) · [OSF project](https://osf.io/m85qj/)
+Click a cover to read online. Each OSF mirror serves the same PDF as GitHub.<br>点击封面可在线阅读。若 GitHub 下载较慢，可用同一列的 OSF 备用链接。
+
+[Release v2026.12.26](https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.12.26) · [LaTeX & Python 源码包](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/LLM_Book-sources-v2026.12.26.zip) · [SHA-256 校验清单](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/SHA256SUMS.txt) · [OSF project](https://osf.io/m85qj/)
 
 A printer manual changes one number. An assistant keeps giving the old answer. Follow the failure from training data and attention to retrieval, decoding and evaluation. Each chapter ends with exercises and links one problem to a worked solution.
 
-同一份手册改了一个数字，助手为什么还在回答旧值？书中从分词、训练、推理一路追到检索与评测。中文版每章另有一个实践案例。手册把两种语言的同一幅图或同一张表排在一页，标出各自在书里的页码。
+同一份手册改了一个数字，助手为什么还在回答旧值？书中从分词、训练、推理一路追到检索与评测。每章都有练习，并附一道习题的解法。
+
+The bilingual atlas pairs 84 figures and 50 tables from the 17 chapters, with page references to both editions. It also includes 17 practice cases from the Chinese edition.
+
+中英图表对照手册把 134 组图表按章并排呈现，标出两版对应页码。中英文版各有 84 幅图，英文版有 50 张表，中文版每章另有一个实践案例和一张配表，共 67 张表。
 
 ### One manual, seven tokens · 从七个词元读到一次误判
 
@@ -78,9 +82,9 @@ Cheng Yin (2026). *Large Language and Generative Foundation Models: Foundations,
 }
 ```
 
-The PDF downloads above are fixed to this release. The cover images open the online reading copies. The [June 2026 release](https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.06.14) and [its DOI](https://doi.org/10.5281/zenodo.20691216) remain available for citations to the earlier edition.
+The [June 2026 release](https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.06.14) and [its DOI](https://doi.org/10.5281/zenodo.20691216) remain available for citations to the earlier edition.
 
-上方下载链接固定到本次正式发布的版本。点击封面可在线阅读。引用六月版时，请使用该版的独立 DOI。
+引用六月版时，请使用该版的独立 DOI。
 
 ## Editorial checks
 

@@ -26,7 +26,7 @@ img { display: block; width: 100%; height: auto; }
   white-space: nowrap;
 }
 .skip:focus { z-index: 2; width: auto; height: auto; clip-path: none; padding: .7rem; background: white; }
-.masthead, .author, nav, .archive, .kicker, .mirror { display: flex; align-items: center; }
+.masthead, .author, nav, .archive, .kicker, .reading-links { display: flex; align-items: center; }
 .masthead { justify-content: space-between; padding: 1.35rem 0; border-bottom: 1px solid var(--ink); }
 .masthead a { text-decoration: none; color: inherit; }
 .author { gap: .7rem; font: bold 1.2rem var(--serif); }
@@ -43,24 +43,36 @@ h1 { font-size: clamp(2.1rem, 5.22vw, 4.0rem); margin: 1.25rem 0 1rem; line-heig
 .subtitle { font: 1.23rem/1.35 var(--serif); color: var(--teal); }
 .chinese { font-size: .96rem; margin-top: .38rem; }
 .chinese span { margin-left: .9rem; color: var(--grey); font-size: .88em; }
-.downloads { margin-top: 2rem; border-top: 1px solid var(--ink); scroll-margin: 2rem; }
-.downloads a {
+.downloads { container-type: inline-size; margin-top: 2rem; border-top: 1px solid var(--ink); scroll-margin: 2rem; }
+.edition {
   display: grid;
-  grid-template-columns: 1fr 6rem 2rem 1.3rem;
-  gap: .65rem;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 6rem;
   border-bottom: 1px solid var(--line);
-  padding: .83rem .35rem .83rem 0;
+}
+.edition a[download] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.4rem 6.4rem;
+  align-items: center;
+  padding-block: .85rem;
   text-decoration: none;
 }
-.downloads strong { font-weight: 600; }
-.downloads strong span, .downloads a > span, .mirror, .archive { color: var(--grey); font-size: .82rem; }
-.downloads strong span { font-weight: 450; }
-.downloads a > span { font-variant-numeric: tabular-nums; }
-.downloads small { font-size: .72rem; letter-spacing: .05em; }
-.downloads svg { width: 1.28rem; height: 1.28rem; }
-.downloads a:hover { background: #e8eeea; }
-.mirror { margin-top: .9rem; gap: 1rem; flex-wrap: wrap; }
+.edition strong { font-weight: 600; color: var(--ink); }
+.edition strong span, .pages, .reading-links, .archive { color: var(--grey); font-size: .82rem; }
+.edition strong span { font-weight: 450; white-space: nowrap; }
+.pages { font-variant-numeric: tabular-nums; }
+.host, .backup { display: flex; align-items: center; justify-content: center; font-size: .85rem; }
+.host { gap: .4rem; font-weight: 650; border-right: 1px solid var(--line); }
+.host svg { width: 1.16rem; height: 1.16rem; }
+.backup { text-decoration-color: #86a7a4; }
+.edition a:hover { background: #e8eeea; }
+.edition a:focus-visible { outline-offset: -2px; }
+.reading-links { margin-top: .9rem; gap: 1rem; flex-wrap: wrap; }
+@container (max-width: 27rem) {
+  .edition { grid-template-columns: minmax(0, 1fr) 5.4rem; }
+  .edition a[download] { grid-template-columns: minmax(0, 1fr) 5.7rem; padding-block: .6rem; line-height: 1.4; }
+  .pages { grid-column: 1; }
+  .host { grid-column: 2; grid-row: 1 / 3; }
+}
 .shelf { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 1.6rem; min-width: 0; }
 .stage { order: -1; width: 100%; display: grid; justify-items: center; padding: .65rem 0 3rem; }
 .book {
@@ -124,10 +136,8 @@ pre { font: .78rem/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-
   :root { font-size: 16px; }
   nav span { display: none; }
   .hero { padding: 3.2rem 0; }
-  .kicker { font-size: .68rem; }
+  .kicker { font-size: .68rem; letter-spacing: .07em; }
   .chinese span { display: block; margin: 0; }
-  .downloads a { grid-template-columns: 1fr 5.1rem 2rem 1.3rem; gap: .45rem; }
-  .downloads strong span { display: block; margin-left: 0; }
   .example { grid-template-columns: 1fr 1.25fr; gap: 3%; }
   .papers, .endnotes { grid-template-columns: 1fr; gap: 1rem; }
   .plates b { display: block; }
@@ -139,14 +149,13 @@ pre { font: .78rem/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-
   .author svg { width: 24px; height: 24px; }
   nav { width: 100%; justify-content: space-between; gap: .2rem; font-size: .84rem; }
   .hero { grid-template-columns: minmax(0,1fr); gap: 2.1rem; padding: 2.2rem 0 2.6rem; }
-  .kicker { font-size: .65rem; letter-spacing: .07em; }
+  .kicker { font-size: .65rem; }
   .kicker span::before { width: 1.1rem; margin-inline: .52rem; }
   h1 { font-size: clamp(1.9rem, 10.35vw, 3.75rem); line-height: 1.01; }
   .subtitle { font-size: 1.15rem; }
   .chinese { margin-top: .65rem; }
   .downloads { margin-top: 1.6rem; }
-  .downloads a { padding-block: .75rem; }
-  .mirror { gap: .78rem; }
+  .reading-links { gap: .78rem; }
   .stage { padding-bottom: 2.1rem; }
   .book { width: min(73%, 310px); }
   .reader, .endnotes { padding-block: 2.4rem; }
@@ -162,12 +171,11 @@ pre { font: .78rem/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-
 }
 @media (max-width: 390px) {
   .plates label:not(.language) span { display: block; margin-left: 1.4rem; }
-  .mirror { gap: .5rem; font-size: .77rem; }
-  .downloads a { grid-template-columns: 1fr 4.8rem 1.9rem 1.2rem; }
+  .reading-links { gap: .5rem; font-size: .77rem; }
   .downloads strong { font-size: .92rem; }
 }
 @media print {
-  .shelf, nav, .mirror, .plates > label { display: none; }
+  .shelf, nav, .reading-links, .plates > label { display: none; }
   .example { display: grid; break-inside: avoid; }
   .hero { display: block; }
 }
