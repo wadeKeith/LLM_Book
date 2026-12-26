@@ -1,23 +1,34 @@
 cff-version: 1.2.0
-message: "This citation identifies the June 2026 archive. For the December manuscript and visual atlas, use the citation on the project page."
-type: book
+message: "Please cite the December 2026 edition of the book using the preferred citation below."
 title: "Large Language and Generative Foundation Models: Foundations, Systems, Alignment, and Applications"
 authors:
   - family-names: Yin
     given-names: Cheng
-version: "2026.06.14"
-date-released: "2026-06-14"
-doi: "10.5281/zenodo.20691216"
+version: "2026.12.26"
+date-released: "2026-12-26"
 url: "https://yincheng429.cn/LLM_Book/"
 repository-code: "https://github.com/wadeKeith/LLM_Book"
-abstract: "A bilingual book on large language models and generative foundation models, covering foundations, training systems, alignment, retrieval, reasoning, multimodal systems, evaluation, governance, and research practice."
+abstract: "A bilingual book in 17 chapters covering language models, training systems, adaptation, retrieval, reasoning, multimodal generation, embodied systems and evaluation. A seven-token example connects the mathematics to a runnable Python experiment. The English and Chinese editions share 84 diagrams, with a bilingual visual atlas and 17 additional practice cases in Chinese."
 keywords:
   - large language models
   - generative foundation models
   - transformers
-  - alignment
+  - training systems
   - retrieval
   - reasoning
   - multimodal AI
+  - embodied AI
   - evaluation
-  - governance
+preferred-citation:
+  type: book
+  title: "Large Language and Generative Foundation Models: Foundations, Systems, Alignment, and Applications"
+  authors:
+    - family-names: Yin
+      given-names: Cheng
+  year: 2026
+  edition: "December 2026"
+  version: "2026.12.26"
+  date-released: "2026-12-26"
+  publisher:
+    name: Zenodo
+  url: "https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.12.26"

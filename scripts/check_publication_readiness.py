@@ -11,10 +11,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from publish_release_after_zenodo import EXPECTED_ASSETS, TAG as EXPECTED_TAG
+
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "wadeKeith/LLM_Book"
-EXPECTED_TAG = "v2026.06.14"
 EXPECTED_PAGES_URL = "https://yincheng429.cn/LLM_Book/"
 PUBLIC_HISTORY_PATTERN = (
     "OPENAI_API_KEY[[:space:]]*=|ANTHROPIC_API_KEY[[:space:]]*=|"
@@ -28,6 +29,9 @@ REQUIRED_FILES = (
     "index.html",
     ".nojekyll",
     "CITATION.cff",
+    ".zenodo.json",
+    "README.md",
+    "book/atlas.pdf",
     "notes/release_notes.md",
     "notes/publication_handoff.md",
     "book/book.pdf",
@@ -94,7 +98,9 @@ def citation_result() -> CheckResult:
     required = [
         "cff-version: 1.2.0",
         "type: book",
-        "date-released: \"2026-06-14\"",
+        f'date-released: "{EXPECTED_TAG[1:].replace(".", "-")}"',
+        f'version: "{EXPECTED_TAG[1:]}"',
+        "preferred-citation:",
         f"url: \"{EXPECTED_PAGES_URL}\"",
         f"repository-code: \"https://github.com/{REPO}\"",
     ]
@@ -156,12 +162,12 @@ def public_history_result() -> CheckResult:
 def release_notes_result() -> CheckResult:
     text = (ROOT / "notes" / "release_notes.md").read_text(encoding="utf-8")
     required = [
-        "Version: 2026.06.14",
+        f"Version: {EXPECTED_TAG[1:]}",
         "book/book.pdf",
         "book/book_zh.pdf",
-        "4e0204492b461f06b9c0c6bf72e0b125ac836a9acfc522fbf730399f1b71c92a",
-        "68909d699cb9ab1a31f1c5eed796294e7d0da474e26f2f563bd0752b7d0b4fff",
-        "GitHub Release Body Draft",
+        "book/atlas.pdf",
+        *(digest.removeprefix("sha256:") for name, digest in EXPECTED_ASSETS.items() if name.endswith(".pdf")),
+        "GitHub Release Body",
         "notes/publication_handoff.md",
     ]
     missing = [snippet for snippet in required if snippet not in text]
@@ -225,7 +231,7 @@ def zenodo_integration_result() -> CheckResult:
                 config.get("content_type", ""),
             )
         ).lower()
-        if "zenodo" in haystack:
+        if hook.get("active") and "release" in hook.get("events", []) and "zenodo" in haystack:
             zenodo_hooks.append(str(hook.get("id", "unknown")))
 
     if zenodo_hooks:
@@ -254,56 +260,53 @@ def github_release_result() -> CheckResult:
     if code != 0:
         return result("GitHub Release", False, stderr or f"{EXPECTED_TAG} not found", pending=True)
     payload = json.loads(stdout)
-    assets = {asset.get("name") for asset in payload.get("assets", [])}
-    required_assets = {"book.pdf", "book_zh.pdf"}
+    assets = {asset["name"]: asset.get("digest") for asset in payload.get("assets", [])}
     ok = (
         payload.get("tagName") == EXPECTED_TAG
         and not payload.get("isDraft")
-        and required_assets.issubset(assets)
+        and not payload.get("isPrerelease")
+        and assets == EXPECTED_ASSETS
     )
     detail = f"tag={payload.get('tagName')}, draft={payload.get('isDraft')}, assets={sorted(assets)}"
     return result("GitHub Release", ok, detail, pending=not ok)
 
 
 def zenodo_result() -> CheckResult:
-    text = "\n".join(
-        path.read_text(encoding="utf-8", errors="ignore")
-        for path in (
-            ROOT / "CITATION.cff",
-            ROOT / "index.html",
-            ROOT / "notes" / "release_notes.md",
-            ROOT / "notes" / "publication_handoff.md",
-        )
-    )
-    doi_matches = sorted(set(re.findall(r"10\.5281/zenodo\.\d+", text)))
-    if doi_matches:
-        return result("Zenodo DOI", True, ", ".join(doi_matches))
-    return result(
-        "Zenodo DOI",
-        False,
-        "no Zenodo DOI recorded yet; enable Zenodo GitHub integration and create the GitHub release",
-        pending=True,
-    )
+    cff = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    version_dois = re.findall(r'(?m)^ *doi: "(10\.5281/zenodo\.\d+)"$', cff)
+    if len(version_dois) != 2 or len(set(version_dois)) != 1:
+        return result("Zenodo DOI", False, "Both citations need the new version DOI", pending=True)
+    doi = version_dois[0]
+    paths = ("README.md", "index.html", "notes/release_notes.md", "notes/publication_handoff.md")
+    missing = [path for path in paths if doi not in (ROOT / path).read_text(encoding="utf-8")]
+    return result("Zenodo DOI", not missing, f"{doi}, missing from {missing}" if missing else doi)
 
 
 def osf_result() -> CheckResult:
-    text = "\n".join(
-        path.read_text(encoding="utf-8", errors="ignore")
-        for path in (
-            ROOT / "index.html",
-            ROOT / "notes" / "release_notes.md",
-            ROOT / "notes" / "publication_handoff.md",
-        )
-    )
-    osf_matches = sorted(set(re.findall(r"https://osf\.io/[A-Za-z0-9_-]+/?", text)))
-    if osf_matches:
-        return result("OSF mirror", True, ", ".join(osf_matches))
-    return result(
-        "OSF mirror",
-        False,
-        "no OSF project URL recorded yet; create/update OSF project after release and DOI are ready",
-        pending=True,
-    )
+    paths = ("index.html", "README.md", "notes/release_notes.md", "notes/publication_handoff.md")
+    links = [set(re.findall(r"https://osf\.io/[a-z0-9]+/", (ROOT / path).read_text(encoding="utf-8"))) for path in paths]
+    common = set.intersection(*links)
+    if not common:
+        return result("OSF project link", False, "Project link missing or inconsistent", pending=True)
+    project = sorted(common)[0].split("/")[-2]
+    code, response, error = run([
+        "curl", "--fail", "--silent", "--show-error", "--max-time", "30",
+        f"https://api.osf.io/v2/nodes/{project}/files/osfstorage/",
+    ])
+    if code:
+        return result("OSF PDFs", False, error or "Cannot query OSF Storage", pending=True)
+    remote = {}
+    for file in json.loads(response)["data"]:
+        attrs = file["attributes"]
+        if attrs["kind"] == "file":
+            remote[attrs["name"]] = attrs.get("extra", {}).get("hashes", {}).get("sha256")
+    stale = [
+        name for name, sha in EXPECTED_ASSETS.items()
+        if name.endswith(".pdf") and remote.get(name) != sha.removeprefix("sha256:")
+    ]
+    if stale:
+        return result("OSF PDFs", False, f"Missing or outdated files: {stale}", pending=True)
+    return result("OSF PDFs", True, f"Project {project} has the three release PDFs")
 
 
 def collect_results() -> list[CheckResult]:

@@ -1,0 +1,25 @@
+{
+  "title": "Large Language and Generative Foundation Models: Foundations, Systems, Alignment, and Applications",
+  "creators": [
+    {
+      "name": "Yin, Cheng"
+    }
+  ],
+  "version": "v2026.12.26",
+  "upload_type": "publication",
+  "publication_type": "book",
+  "description": "<p>A bilingual book in 17 chapters covering language models, training systems, adaptation, retrieval, reasoning, multimodal generation, embodied systems and evaluation. A seven-token example connects the mathematics to a runnable Python experiment. The English and Chinese editions share 84 diagrams, with a bilingual visual atlas and 17 additional practice cases in Chinese.</p><p>English edition, 308 pages. Chinese edition, 319 pages. Visual atlas, 153 pages. <a href=\"https://yincheng429.cn/LLM_Book/\">Read the book and try the interactive example</a>. <a href=\"https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.12.26\">Download the edition and its sources</a>.</p><p>Copyright 2026 Cheng Yin. All rights reserved for original material. See RIGHTS.md for reuse and third-party terms.</p>",
+  "access_right": "open",
+  "license": "other-closed",
+  "keywords": [
+    "large language models",
+    "generative foundation models",
+    "transformers",
+    "training systems",
+    "retrieval",
+    "reasoning",
+    "multimodal AI",
+    "embodied AI",
+    "evaluation"
+  ]
+}

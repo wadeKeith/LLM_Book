@@ -13,10 +13,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "wadeKeith/LLM_Book"
-TAG = "v2026.06.14"
+TAG = "v2026.12.26"
 EXPECTED_ASSETS = {
-    "book.pdf": "sha256:4e0204492b461f06b9c0c6bf72e0b125ac836a9acfc522fbf730399f1b71c92a",
-    "book_zh.pdf": "sha256:68909d699cb9ab1a31f1c5eed796294e7d0da474e26f2f563bd0752b7d0b4fff",
+    "LLM_Book-sources-v2026.12.26.zip": "sha256:6ddacb0f8e168f46ed59af19e4102060b30d9e88033052a0c09ca67fb1dec522",
+    "SHA256SUMS.txt": "sha256:ad6862b65ed99758b2319bfeeab5ba81cb97ea0b064c907f6ab7f55051cf5603",
+    "atlas.pdf": "sha256:fe03ea20a37820694531f22f8beefa84c2e9a885738055a5125c79701d63d918",
+    "book.pdf": "sha256:78b261f4d7e85051987b564553039ae9fc7af824304fd84b86323120d42dc95b",
+    "book_zh.pdf": "sha256:9c352b089b2d38815d9674dcc15199dc9c4a12ece48268ecbdfeb4aeb92a5e01"
 }
 
 
@@ -65,7 +68,7 @@ def zenodo_hook_visible() -> tuple[bool, str]:
                 config.get("content_type", ""),
             )
         ).lower()
-        if "zenodo" in haystack:
+        if hook.get("active") and "release" in hook.get("events", []) and "zenodo" in haystack:
             visible.append(str(hook.get("id", "unknown")))
 
     if visible:
@@ -111,7 +114,12 @@ def check_release(payload: dict[str, object]) -> list[str]:
             continue
         name = asset.get("name")
         if isinstance(name, str):
+            if asset.get("state") != "uploaded":
+                errors.append(f"{name} has not finished uploading")
             digests_by_name[name] = asset.get("digest")
+
+    for name in sorted(digests_by_name.keys() - EXPECTED_ASSETS.keys()):
+        errors.append(f"unexpected release asset: {name}")
 
     for asset_name, expected_digest in EXPECTED_ASSETS.items():
         actual_digest = digests_by_name.get(asset_name)
@@ -164,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
 
         print(
             "READY: draft release "
-            f"{payload.get('tagName')} with expected PDF assets at {payload.get('url')}"
+            f"{payload.get('tagName')} with verified release assets at {payload.get('url')}"
         )
 
         if not args.publish:

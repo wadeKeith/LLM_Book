@@ -205,3 +205,6 @@ pre { font: .78rem/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-
   .bench { grid-template-columns: 1fr; }
   .lab { break-inside: avoid; }
 }
+
+.citation-id { margin: .6rem 0; overflow-wrap: anywhere; }
+.release-links { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }

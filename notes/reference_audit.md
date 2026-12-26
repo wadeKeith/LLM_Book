@@ -2,7 +2,7 @@
 
 ## December 2026 working revision
 
-This record covers the local book sources and PDFs. The current review is an internal technical review by Codex. It does not carry forward the prior version's human proofread or imply approval by an external reviewer or publisher. The December PDFs are a working revision. The DOI attached to the June release identifies that earlier snapshot.
+This record covers the local book sources and PDFs. The current review is an internal technical review by Codex. It does not carry forward the prior version's human proofread or imply approval by an external reviewer or publisher. The December PDFs are the v2026.12.26 release. Citation details are in `CITATION.cff`.
 
 ### Rendered manuscripts
 
@@ -17,7 +17,7 @@ The byte ranges above are the reproducibility tolerances for this TeX build. The
 
 | Check | Result |
 | --- | --- |
-| Release inventory | 141 release files in 7 documented file classes. Counts exclude ignored build/private files. |
+| Release inventory | 142 release files in 7 documented file classes. Counts exclude ignored build/private files. |
 | Script inventory | 58 audit Python scripts, 53 referenced check scripts and 0 audit script compile/header errors. |
 | Build | 69 Makefile phony targets, 69 Makefile target definitions, 52 manuscript-audit dependencies and 4 release-candidate recipe steps. |
 | Internal review | 17 passing chapter review rows, 17 chapter source fingerprints, 0 Open/Reopened P0/P1 blockers, 3 closed P0/P1 blockers. The register records the scope of each check. |

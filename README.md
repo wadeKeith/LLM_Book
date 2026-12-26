@@ -6,14 +6,16 @@
 
 Cheng Yin · 尹诚　[Project page / 项目主页](https://yincheng429.cn/LLM_Book/)　[Explore four figures / 看图选读](https://yincheng429.cn/LLM_Book/#figures)
 
-## December 26, 2026 revision · 修订稿
+## [Release v2026.12.26](https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.12.26) · 正式发布版
 
 | English edition | 中文版 | Visual atlas · 图表对照手册 |
 | :---: | :---: | :---: |
 | [<img src="assets/cover-en.png" alt="English edition cover" width="225">](https://yincheng429.cn/LLM_Book/book/book.pdf) | [<img src="assets/cover-zh.png" alt="中文版封面" width="225">](https://yincheng429.cn/LLM_Book/book/book_zh.pdf) | [<img src="assets/cover-atlas.png" alt="中英图表对照手册封面" width="225">](https://yincheng429.cn/LLM_Book/book/atlas.pdf) |
 | 308 pages · 17 chapters | 319 页 · 17 章 | 153 pages · 中英对照 |
 | 84 figures · 50 tables | 84 幅图 · 67 张表 | 134 组中英图表 · 17 个实践案例 |
-| [Download PDF](https://github.com/wadeKeith/LLM_Book/raw/refs/heads/main/book/book.pdf) | [下载中文 PDF](https://github.com/wadeKeith/LLM_Book/raw/refs/heads/main/book/book_zh.pdf) | [下载图表手册 PDF](https://github.com/wadeKeith/LLM_Book/raw/refs/heads/main/book/atlas.pdf) |
+| [Download PDF](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/book.pdf) | [下载中文 PDF](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/book_zh.pdf) | [下载图表手册 PDF](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/atlas.pdf) |
+
+[Download the LaTeX and Python source / 下载源码包](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/LLM_Book-sources-v2026.12.26.zip) · [SHA-256 checksums](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/SHA256SUMS.txt) · [OSF project](https://osf.io/m85qj/)
 
 A printer manual changes one number. An assistant keeps giving the old answer. Follow the failure from training data and attention to retrieval, decoding and evaluation. Each chapter ends with exercises and links one problem to a worked solution.
 
@@ -56,13 +58,28 @@ make previews  # Refresh the three covers and eight web illustrations
 
 For Overleaf, select the English or Chinese root and the matching engine. To compile the atlas independently, run `make atlas` locally and include its generated `book/atlas-pages.tex` alongside [atlas.tex](book/atlas.tex) and [illustrations.tex](book/illustrations.tex). The generator reads captions, tables, chapter examples and page numbers from the two books. A changed page layout also calls for a visual check of the four website crops in the Makefile.
 
-## Citation and archive
+## Citation and archive · 引用与存档
 
-Cite the **December 26, 2026 manuscript** using the [current BibTeX entry](https://yincheng429.cn/LLM_Book/#citation). Independent review and full human proofing remain pending. See [rights and attribution](RIGHTS.md).
+Cheng Yin (2026). *Large Language and Generative Foundation Models: Foundations, Systems, Alignment, and Applications*. December 26 edition, v2026.12.26. Zenodo.
 
-The [GitHub Release](https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.06.14), [Zenodo DOI](https://doi.org/10.5281/zenodo.20691216), [OSF mirror](https://osf.io/m85qj/) and [CITATION.cff](CITATION.cff) identify the June 14, 2026 archive. The links at the top of this page follow the current branch.
+[Zenodo · All versions](https://doi.org/10.5281/zenodo.20691215) · [BibTeX](https://yincheng429.cn/LLM_Book/#citation) · [CITATION.cff](CITATION.cff) · [Rights and reuse](RIGHTS.md)
 
-> 上方三个 PDF 链接指向当前修订稿。六月存档的 DOI 只对应当时的版本。
+```bibtex
+@book{yin2026large,
+  author    = {Yin, Cheng},
+  title     = {Large Language and Generative Foundation Models:
+               Foundations, Systems, Alignment, and Applications},
+  year      = {2026},
+  publisher = {Zenodo},
+  edition   = {December 2026},
+  note      = {Version v2026.12.26},
+  url       = {https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.12.26}
+}
+```
+
+The PDF downloads above are fixed to this release. The cover images open the online reading copies. The [June 2026 release](https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.06.14) and [its DOI](https://doi.org/10.5281/zenodo.20691216) remain available for citations to the earlier edition.
+
+上方下载链接固定到本次正式发布的版本。点击封面可在线阅读。引用六月版时，请使用该版的独立 DOI。
 
 ## Editorial checks
 
@@ -71,7 +88,7 @@ Use `make manuscript-audit` for the complete check. The source comparison requir
 <details>
 <summary>Rebuild, validate and inspect individual checks</summary>
 
-`make release-candidate` runs the manuscript checks, `make clean` and `make clean-check`, then verifies the release workspace. `make publication-readiness` checks the archival release specified in [the publication handoff](notes/publication_handoff.md).
+`make release-candidate` runs the manuscript checks, `make clean` and `make clean-check`, then verifies the release workspace. `make publication-readiness` checks the release specified in [the publication handoff](notes/publication_handoff.md).
 
 The bibliography checks cover publication-year fields, arXiv identifiers, DOI resolver URLs and undocumented insecure HTTP URLs. The rendered PDF reference check inspects the rendered bibliography. The source-leak check looks for unresolved commands. PDF checks enforce each exact current page count, current file-size range, blank-page set, low-text page set and English figure descriptions in `DescriptionTexts.txt`.
 

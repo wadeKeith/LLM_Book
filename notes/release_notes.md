@@ -1,97 +1,45 @@
-# Release Notes
+# Release notes
 
-These notes and PDF checksums describe the published June 2026 release. They do not describe the unpublished December working drafts. See `notes/publication_quality_audit.md` for the current build.
-
-Version: 2026.06.14
-Date: 2026-06-14
-
-## Title
+Version: 2026.12.26
+Date: 2026-12-26
 
 Large Language and Generative Foundation Models: Foundations, Systems, Alignment, and Applications
 
-## Creator
+Author: Cheng Yin
 
-Cheng Yin
+[Permanent GitHub release link](https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.12.26)
 
-## Release Artifacts
+## Files and verification
 
-- English controlling edition: `book/book.pdf`
-- Chinese readable edition: `book/book_zh.pdf`
-- Source package: GitHub release source archive for this repository
-- Landing page: `index.html`
-- Citation metadata: `CITATION.cff`
-- Reuse statement: `RIGHTS.md`
-- Publication handoff: `notes/publication_handoff.md`
-
-## PDF Checksums
+The publication includes the three PDFs as built from manuscript commit `31b04b9c2ac922018ff1f169d1eb6db8cfa83a34`. The source bundle includes an independently compilable atlas. Verify the downloaded files with `shasum -a 256 -c SHA256SUMS.txt`.
 
 ```text
-4e0204492b461f06b9c0c6bf72e0b125ac836a9acfc522fbf730399f1b71c92a  book/book.pdf
-68909d699cb9ab1a31f1c5eed796294e7d0da474e26f2f563bd0752b7d0b4fff  book/book_zh.pdf
+78b261f4d7e85051987b564553039ae9fc7af824304fd84b86323120d42dc95b  book/book.pdf
+9c352b089b2d38815d9674dcc15199dc9c4a12ece48268ecbdfeb4aeb92a5e01  book/book_zh.pdf
+fe03ea20a37820694531f22f8beefa84c2e9a885738055a5125c79701d63d918  book/atlas.pdf
+6ddacb0f8e168f46ed59af19e4102060b30d9e88033052a0c09ca67fb1dec522  LLM_Book-sources-v2026.12.26.zip
 ```
 
-## Release Summary
+The manuscript audit covers 52 dependencies, including 301 cited works. All three PDFs were rebuilt and compared page by page. The source bundle passed 157 checks. This record describes technical validation. Independent editorial sign-off is tracked separately in `notes/proofing_plan.md`.
 
-This release contains the current English controlling draft and Chinese readable edition of a 17-chapter book on large language models and generative foundation models. The material covers foundations, data and tokenization, Transformer mechanics, GPT-style models, LLaMA-class architectures, optimization and pretraining, distributed training, inference serving, instruction tuning, parameter-efficient adaptation, domain adaptation, retrieval and agents, preference learning, reasoning and test-time compute, multimodal systems, evaluation and safety, and research practice.
+Publication handoff: `notes/publication_handoff.md`
 
-The English PDF has 238 pages. The Chinese PDF has 308 pages. The bibliography currently contains 294 cited references.
+## GitHub Release Body
 
-## Validation
-
-The release candidate passed:
-
-- `make release-candidate`
-- `make publication-readiness` with expected pending owner/account-side publication items
-- strict local secret-pattern scan
-- static GitHub Pages desktop and mobile rendering checks
-- post-clean release-inventory check
-- Git whitespace check
-
-The full release-candidate target includes source, PDF, bibliography, layout, visual, bilingual-alignment, proofing, provenance, and release-inventory gates.
-
-The remaining account-side publication steps are recorded in `notes/publication_handoff.md`.
-
-## Archive Links
-
-- Zenodo DOI: `https://doi.org/10.5281/zenodo.20691216`
-- OSF mirror: `https://osf.io/m85qj/`
-
-## Publication Path
-
-1. Merge the release PR into `main`. Done: `main` currently contains the release files.
-2. Enable GitHub Pages from the `main` branch root. Done: GitHub reports Pages source `main` `/` at `https://yincheng429.cn/LLM_Book/`.
-3. Reuse statement. Done: `RIGHTS.md` records that no open license is granted unless a later release states otherwise.
-4. Repository visibility. Done: GitHub reports `wadeKeith/LLM_Book` as public, and the repository homepage points to `https://yincheng429.cn/LLM_Book/`.
-5. Zenodo GitHub integration. Done: GitHub reports active Zenodo hook id `641530522` for release events.
-6. GitHub release. Done: `v2026.06.14` is published at `https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.06.14` with both PDF assets attached.
-7. Zenodo DOI. Done: `https://doi.org/10.5281/zenodo.20691216` is recorded in `CITATION.cff`, `index.html`, and this note.
-8. OSF mirror. Done: `https://osf.io/m85qj/` records the release artifacts and DOI.
-
-## GitHub Release Body Draft
-
-```markdown
 ## Large Language and Generative Foundation Models
 
-This release publishes the current English controlling edition and Chinese readable edition.
+Cheng Yin · December 26, 2026 · v2026.12.26
 
-Artifacts:
-- `book.pdf`: English controlling edition, 238 pages
-- `book_zh.pdf`: Chinese readable edition, 308 pages
+This edition follows a seven-token example from attention and training through retrieval, preferences and evaluation. The two books share 84 vector figures and 50 tables. The Chinese edition adds 17 practice cases. Chapter 15 covers embodied reasoning and video memory, including DeepThinkVLA and SimpleMemVLA.
 
-Checksums:
-- `book/book.pdf`: `4e0204492b461f06b9c0c6bf72e0b125ac836a9acfc522fbf730399f1b71c92a`
-- `book/book_zh.pdf`: `68909d699cb9ab1a31f1c5eed796294e7d0da474e26f2f563bd0752b7d0b4fff`
+| Edition | Pages | PDF |
+| --- | ---: | --- |
+| English | 308 | [book.pdf](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/book.pdf) |
+| 中文版 | 319 | [book_zh.pdf](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/book_zh.pdf) |
+| Visual atlas · 中英图表对照手册 | 153 | [atlas.pdf](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/atlas.pdf) |
 
-Validation:
-- `make release-candidate`
-- strict local secret-pattern scan
-- post-clean release-inventory check
-- Git whitespace check
+[Project page / 书籍主页](https://yincheng429.cn/LLM_Book/) · [Interactive example / 在线实验](https://yincheng429.cn/LLM_Book/#manual) · [LaTeX and Python sources / 源码](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/LLM_Book-sources-v2026.12.26.zip) · [Checksums](https://github.com/wadeKeith/LLM_Book/releases/download/v2026.12.26/SHA256SUMS.txt)
 
-GitHub Pages:
-- https://yincheng429.cn/LLM_Book/
+The source bundle includes the generated atlas body, the standard-library Python example and the numerical checks. The GitHub source archives contain the complete repository at the release tag.
 
-Zenodo DOI: https://doi.org/10.5281/zenodo.20691216
-
-OSF mirror: https://osf.io/m85qj/
-```
+[Zenodo · All versions](https://doi.org/10.5281/zenodo.20691215) · [OSF project](https://osf.io/m85qj/) · [Rights and reuse](https://github.com/wadeKeith/LLM_Book/blob/v2026.12.26/RIGHTS.md)
