@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "wadeKeith/LLM_Book"
 EXPECTED_TAG = "v2026.06.14"
-EXPECTED_PAGES_URL = "http://yincheng429.cn/LLM_Book/"
+EXPECTED_PAGES_URL = "https://yincheng429.cn/LLM_Book/"
 PUBLIC_HISTORY_PATTERN = (
     "OPENAI_API_KEY[[:space:]]*=|ANTHROPIC_API_KEY[[:space:]]*=|"
     "sk-[A-Za-z0-9_-]{20,}|ghp_[0-9A-Za-z_]{36}|github_pat_[0-9A-Za-z_]+|"
@@ -190,14 +190,16 @@ def pages_result() -> CheckResult:
         return result("GitHub Pages site", False, stderr or "Pages API unavailable", pending=True)
     payload = json.loads(stdout)
     html_url = payload.get("html_url", "")
+    https_enforced = payload.get("https_enforced") is True
     status = payload.get("status", "")
     source = payload.get("source") or {}
     ok = (
         html_url.rstrip("/") == EXPECTED_PAGES_URL.rstrip("/")
+        and https_enforced
         and source.get("branch") == "main"
         and status == "built"
     )
-    detail = f"url={html_url or 'unknown'}, status={status or 'unknown'}, source={source}"
+    detail = f"url={html_url or 'unknown'}, status={status or 'unknown'}, https_enforced={https_enforced}, source={source}"
     return result("GitHub Pages site", ok, detail, pending=not ok)
 
 

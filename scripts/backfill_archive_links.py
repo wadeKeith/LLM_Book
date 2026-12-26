@@ -45,8 +45,8 @@ def replace_index(text: str, doi: str, osf_url: str | None) -> str:
     doi_url = f"https://doi.org/{doi}"
     normalized_osf = f"{osf_url.rstrip('/')}/" if osf_url else None
     text = re.sub(
-        r"(?s)  url = \{http://yincheng429\.cn/LLM_Book/\}\n(?:  doi = \{[^}]+\}\n)?\}",
-        f"  url = {{http://yincheng429.cn/LLM_Book/}}\n  doi = {{{doi}}}\n}}",
+        r"(?s)  url = \{https?://yincheng429\.cn/LLM_Book/\}\n(?:  doi = \{[^}]+\}\n)?\}",
+        f"  url = {{https://yincheng429.cn/LLM_Book/}}\n  doi = {{{doi}}}\n}}",
         text,
     )
 

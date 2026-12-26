@@ -10,7 +10,7 @@ This note records the remaining account-side actions for publishing the current 
 - Repository: `https://github.com/wadeKeith/LLM_Book`
 - Visibility: public
 - Default branch: `main`
-- GitHub Pages: `http://yincheng429.cn/LLM_Book/`
+- GitHub Pages: `https://yincheng429.cn/LLM_Book/`
 - Pages source: `main` branch root
 - GitHub release: `https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.06.14`
 - Release status: published
@@ -26,7 +26,7 @@ This note records the remaining account-side actions for publishing the current 
 - Release date: `2026-06-14`
 - Resource type: book
 - Repository URL: `https://github.com/wadeKeith/LLM_Book`
-- Landing page: `http://yincheng429.cn/LLM_Book/`
+- Landing page: `https://yincheng429.cn/LLM_Book/`
 - Citation metadata source: `CITATION.cff`
 - Reuse statement: `RIGHTS.md`
 

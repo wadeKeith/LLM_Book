@@ -4,13 +4,13 @@
 
 大语言模型与生成式基础模型 · 基础、系统、对齐与应用
 
-Cheng Yin · 尹诚　[Project page / 项目主页](http://yincheng429.cn/LLM_Book/)　[Explore four figures / 看图选读](http://yincheng429.cn/LLM_Book/#figures)
+Cheng Yin · 尹诚　[Project page / 项目主页](https://yincheng429.cn/LLM_Book/)　[Explore four figures / 看图选读](https://yincheng429.cn/LLM_Book/#figures)
 
 ## December 26, 2026 revision · 修订稿
 
 | English edition | 中文版 | Visual atlas · 图表对照手册 |
 | :---: | :---: | :---: |
-| [<img src="assets/cover-en.png" alt="English edition cover" width="225">](book/book.pdf) | [<img src="assets/cover-zh.png" alt="中文版封面" width="225">](book/book_zh.pdf) | [<img src="assets/cover-atlas.png" alt="中英图表对照手册封面" width="225">](book/atlas.pdf) |
+| [<img src="assets/cover-en.png" alt="English edition cover" width="225">](https://yincheng429.cn/LLM_Book/book/book.pdf) | [<img src="assets/cover-zh.png" alt="中文版封面" width="225">](https://yincheng429.cn/LLM_Book/book/book_zh.pdf) | [<img src="assets/cover-atlas.png" alt="中英图表对照手册封面" width="225">](https://yincheng429.cn/LLM_Book/book/atlas.pdf) |
 | 298 pages · 17 chapters | 310 页 · 17 章 | 143 pages · 中英对照 |
 | 78 figures · 46 tables | 78 幅图 · 63 张表 | 124 组中英图表 · 17 个实践案例 |
 | [Download PDF](https://github.com/wadeKeith/LLM_Book/raw/refs/heads/main/book/book.pdf) | [下载中文 PDF](https://github.com/wadeKeith/LLM_Book/raw/refs/heads/main/book/book_zh.pdf) | [下载图表手册 PDF](https://github.com/wadeKeith/LLM_Book/raw/refs/heads/main/book/atlas.pdf) |
@@ -23,10 +23,10 @@ A printer manual changes one number. An assistant keeps giving the old answer. F
 
 | Question | Chapter | Atlas PDF |
 | --- | ---: | ---: |
-| Can an attention weight of zero still leak information? · 权重已经置零，信息还会泄露吗？ | 3 | [21](http://yincheng429.cn/LLM_Book/book/atlas.pdf#page=21) |
-| What does splitting a prefill change? · 工作量相同，怎样让用户少等八毫秒？ | 8 | [59](http://yincheng429.cn/LLM_Book/book/atlas.pdf#page=59) |
-| Which cover hides the cube? · 末帧相同，机器人该怎样选？ | 15 | [120–124](http://yincheng429.cn/LLM_Book/book/atlas.pdf#page=120) |
-| Can two averages agree despite poor calibration? · 置信度和正确率均值相同就够了吗？ | 16 | [130](http://yincheng429.cn/LLM_Book/book/atlas.pdf#page=130) |
+| Can an attention weight of zero still leak information? · 权重已经置零，信息还会泄露吗？ | 3 | [21](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=21) |
+| What does splitting a prefill change? · 工作量相同，怎样让用户少等八毫秒？ | 8 | [59](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=59) |
+| Which cover hides the cube? · 末帧相同，机器人该怎样选？ | 15 | [120–124](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=120) |
+| Can two averages agree despite poor calibration? · 置信度和正确率均值相同就够了吗？ | 16 | [130](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=130) |
 
 [Chapter 15](book/chapters/ch15_multimodal_llms.tex) examines how [DeepThinkVLA](https://proceedings.colm.cc/paper_files/paper/2026/hash/9154c470923943f6268a7a9f961f8d66-Abstract-Conference.html) combines causal reasoning with parallel action prediction and how [SimpleMemVLA](https://arxiv.org/abs/2609.05533v2) uses a timestamped video history. The figures distinguish reported RoboMME results from a constructed cue-hiding example and a scheduling calculation.
 
@@ -46,7 +46,7 @@ For Overleaf, select the English or Chinese root and the matching engine. To com
 
 ## Citation and archive
 
-Cite the **December 26, 2026 manuscript** using the [current BibTeX entry](http://yincheng429.cn/LLM_Book/#citation). Independent review and full human proofing remain pending. See [rights and attribution](RIGHTS.md).
+Cite the **December 26, 2026 manuscript** using the [current BibTeX entry](https://yincheng429.cn/LLM_Book/#citation). Independent review and full human proofing remain pending. See [rights and attribution](RIGHTS.md).
 
 The [GitHub Release](https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.06.14), [Zenodo DOI](https://doi.org/10.5281/zenodo.20691216), [OSF mirror](https://osf.io/m85qj/) and [CITATION.cff](CITATION.cff) identify the June 14, 2026 archive. The links at the top of this page follow the current branch.
 

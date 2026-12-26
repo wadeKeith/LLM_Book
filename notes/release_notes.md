@@ -59,9 +59,9 @@ The remaining account-side publication steps are recorded in `notes/publication_
 ## Publication Path
 
 1. Merge the release PR into `main`. Done: `main` currently contains the release files.
-2. Enable GitHub Pages from the `main` branch root. Done: GitHub reports Pages source `main` `/` at `http://yincheng429.cn/LLM_Book/`.
+2. Enable GitHub Pages from the `main` branch root. Done: GitHub reports Pages source `main` `/` at `https://yincheng429.cn/LLM_Book/`.
 3. Reuse statement. Done: `RIGHTS.md` records that no open license is granted unless a later release states otherwise.
-4. Repository visibility. Done: GitHub reports `wadeKeith/LLM_Book` as public, and the repository homepage points to `http://yincheng429.cn/LLM_Book/`.
+4. Repository visibility. Done: GitHub reports `wadeKeith/LLM_Book` as public, and the repository homepage points to `https://yincheng429.cn/LLM_Book/`.
 5. Zenodo GitHub integration. Done: GitHub reports active Zenodo hook id `641530522` for release events.
 6. GitHub release. Done: `v2026.06.14` is published at `https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.06.14` with both PDF assets attached.
 7. Zenodo DOI. Done: `https://doi.org/10.5281/zenodo.20691216` is recorded in `CITATION.cff`, `index.html`, and this note.
@@ -89,7 +89,7 @@ Validation:
 - Git whitespace check
 
 GitHub Pages:
-- http://yincheng429.cn/LLM_Book/
+- https://yincheng429.cn/LLM_Book/
 
 Zenodo DOI: https://doi.org/10.5281/zenodo.20691216
 
