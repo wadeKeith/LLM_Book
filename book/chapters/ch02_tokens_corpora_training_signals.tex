@@ -1,191 +1,192 @@
 \chapter{Tokens, Corpora, and Training Signals}
 \label{ch:tokens-corpora-training-signals}
 
-\abstract{This chapter turns raw text into a defensible training signal. It covers tokenization, corpus construction, deduplication, filtering, contamination control, packing, licensing, and the difference between pretraining, instruction, preference, retrieval, and evaluation data. The central message is that data is not an inert input. It fixes the model's vocabulary, compute budget, benchmark validity, legal exposure, and much of its downstream behavior.}
+\abstract{One document can contribute thousands of prediction targets to a model, appear repeatedly in a training sample, or supply the answer to a supposedly unseen test. The transformations between collection and training determine its influence. This chapter follows a record through tokenization, mixture sampling, deduplication and packing. It derives the weight of a source in the loss and shows why separating two documents in memory, in attention and in supervision are three different operations.}
 
-\paragraph{Chapter contract.} The reader should leave this chapter able to audit the data contract behind a model run: what tokenizer is used, what evidence enters the corpus, how examples are packed, which training signal is optimized, and how contamination, licensing, and provenance affect later claims.
+\paragraph{Learning objectives.} By the end of this chapter, you should be able to trace a document to its prediction targets, compute the realized weight of a corpus, test a tokenizer on mixed text, and prevent adjacent documents in a packed sequence from leaking information across their boundary.
 
 \section{Data as Specification}
 \index{data contract}\index{training data}\index{data governance}\index{data!governance}
 \label{sec:data-as-specification}
 
-The first trainable layer of a language model sees integers, not text.\index{tokenization}\index{corpus construction} Everything before that point is a data contract: which documents are admitted, how they are normalized, how they are split into tokens, how examples are packed into sequences, which targets are masked, and which records are reserved for evaluation. A model trained on noisy, duplicated, or legally unusable data can still reduce pretraining loss, but the resulting artifact may be less useful, less trustworthy, and less publishable than a smaller model trained on a better specified corpus.
+A manual appears twice on a website, once as a page and once as a printable copy. A crawler gives the two downloads different identifiers. Randomly splitting by identifier can put one copy in training and the other in validation. The resulting validation loss measures, in part, how well the model remembers a page it has already seen. No change to the optimizer can repair the interpretation of that number.\index{tokenization}\index{corpus construction}
 
-Let $\mathcal{D}$ be a collection of documents and let $\tau$ be a tokenizer mapping text strings into token ids. A causal pretraining example is usually a token sequence
+Follow a single document $d$ in the corpus $\mathcal{D}$. A tokenizer $\tau$ maps its text to a sequence of integer identifiers. Taking the first $T$ tokens of a sufficiently long document yields
 \begin{equation}
   x_{1:T} = {\tau(d)}_{1:T},
 \end{equation}
-and the base training signal is the next-token loss
+from which we select positions to score. Write $\mathcal{B}$ for the collection of scored sequence-position pairs in a minibatch, counting repeated examples with their multiplicity. The loss is
 \begin{equation}
   \mathcal{L}_{\mathrm{pre}}(\theta)
   = -\frac{1}{|\mathcal{B}|}\sum_{(x,t)\in \mathcal{B}}
       \log p_{\theta}(x_t \mid x_{<t}).
 \end{equation}
-The equation hides many decisions. The same document can become a different number of training targets under a different tokenizer; a repeated document can receive many times its intended weight; a benchmark item accidentally included in $\mathcal{D}$ can make a model look more capable than it is; a chat example can train the model to imitate the user if its labels are not masked correctly. Data engineering is therefore part of modeling, not a preprocessing chore.
+The denominator counts predictions. A page that appears twice has twice the influence of a single copy if every position receives equal weight. Changing the tokenizer changes that weight again. A language that requires more tokens per sentence can occupy a larger share of a token-averaged loss while contributing fewer sentences to a fixed training budget. Both effects follow directly from what the sum counts.
 
-Table~\ref{tab:data-artifacts} separates common data artifacts by the contract they impose. The same raw string should not be reused casually across these roles. Training data teaches behavior, retrieval data grounds behavior at inference time, preference data changes the model's response distribution, and evaluation data measures behavior. Mixing these roles without tracking provenance creates leakage and invalid comparisons.
+Table~\ref{tab:data-artifacts} classifies common datasets by their functional role in training and deployment. Reusing the same raw string carelessly across these roles corrupts experimental comparisons. Pretraining and instruction sets adjust model parameters, retrieval indexes supply external context at inference time, preference pairs reshape response probabilities, and evaluation suites measure generalization. Tracking document lineage keeps optimization targets separate from held-out test items.
 
-\begin{table}[t]
-\caption{Data artifacts in a \llm project.}
-\label{tab:data-artifacts}
-\small
-\begin{tabular}{@{}p{2.5cm}p{4.1cm}p{5.2cm}@{}}
+\begin{table}[htbp]
+\caption{One document can play several roles. Track its identity across all of them.}\label{tab:data-artifacts}
+\TableSetup{4}
+\begin{tabular}{@{}L{.23}L{.37}L{.40}@{}}
 \toprule
-Artifact & Main Contract & Common Failure Mode \\
+\TableHead{Role} & \TableHead{Unit retained} & \TableHead{Question for the split} \\
 \midrule
-Tokenizer corpus & Defines reusable units and token efficiency & Rare scripts, code, or domain terms become long token sequences \\
-Pretraining corpus & Supplies dense self-supervised targets & Duplication, low-quality text, private data, or benchmark leakage \\
-Instruction data & Demonstrates desired input-output behavior & Labels train on the prompt, formatting leaks, or style dominates task skill \\
-Preference data & Ranks competing responses under a policy & Annotator preferences are underspecified or reward spurious verbosity \\
-Retrieval corpus & Provides evidence at inference time & Chunks are stale, poorly licensed, badly segmented, or not actually retrieved \\
-Evaluation set & Estimates generalization or safety & Contamination, prompt overfitting, weak rubrics, or hidden distribution shift \\
+\RowKey{Vocabulary} & Text used to learn merges & Did a held-out collection influence segmentation? \\
+\addlinespace[2pt]
+\RowKey{Pretraining} & Document and duplicate group & Can a printable copy cross the split? \\
+\addlinespace[2pt]
+\RowKey{Instruction} & Prompt and demonstration & Do variants share a source question? \\
+\addlinespace[2pt]
+\RowKey{Preference} & Prompt and candidate set & Were pairs from one prompt separated? \\
+\addlinespace[2pt]
+\RowKey{Retrieval} & Passage, version and scope & Was this revision available at query time? \\
+\addlinespace[2pt]
+\RowKey{Evaluation} & Task, answer and rubric & Did any of these guide tuning or selection? \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Figure~\ref{fig:data-pipeline-manifest} turns that contract view into a data-pipeline manifest that can be audited after training.
+Figure~\ref{fig:data-pipeline-manifest} previews a second source of leakage. The two documents below can be stored next to each other for efficiency. Whether their tokens can see one another and whether the model is asked to predict across their boundary are separate choices.
 
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
-\resizebox{\textwidth}{!}{%
-\begin{tikzpicture}[node distance=7mm and 6mm]
-\node[llmblock, text width=2.4cm] (sources) {Sources\\web, code, books, papers};
-\node[llmblock, text width=2.2cm, right=of sources] (license) {License and\\PII review};
-\node[llmblock, text width=2.2cm, right=of license] (filter) {Quality\\filters};
-\node[llmblock, text width=2.2cm, right=of filter] (dedup) {Exact and\\near dedup};
-\node[llmblock, text width=2.2cm, below=of filter] (mix) {Mixture\\weights};
-\node[llmblock, text width=2.2cm, left=of mix] (tok) {Tokenizer\\and templates};
-\node[llmblock, text width=2.2cm, right=of mix] (pack) {Packing\\and masks};
-\node[llmblock, text width=2.2cm, below=of mix] (audit) {Contamination\\audit};
-\draw[llmarrow] (sources) -- (license);
-\draw[llmarrow] (license) -- (filter);
-\draw[llmarrow] (filter) -- (dedup);
-\draw[llmarrow] (dedup) -- (mix);
-\draw[llmarrow] (tok) -- (mix);
-\draw[llmarrow] (mix) -- (pack);
-\draw[llmarrow] (pack) -- (audit);
-\draw[llmdash] (audit.west) .. controls +(-2.0,0.1) and +(0,-1.0) .. (license.south);
-\node[llmnote, below=7mm of audit, text width=0.80\textwidth] {The manifest is the durable artifact. Every filter, deduplication pass, mixture weight, tokenizer version, and benchmark-overlap decision should be recoverable without rerunning the entire pipeline.};
-\end{tikzpicture}
-}%
-\Description{Flow diagram of a data pipeline from sources through license review, quality filters, deduplication, mixture weights, tokenizer and templates, packing and masks, and contamination audit.}
-\caption{A defensible data pipeline. The diagram is an original synthesis based on data-provenance and contamination concerns in large-model training reports and CS336-style implementation practice.}
-\label{fig:data-pipeline-manifest}
+\FigPacking
+\Description{The packed row contains a, b, end, c, d, end. Four targets remain. Two triangular blocks in the attention mask prevent either document from reading the other.}
+\caption{Two documents share a row. Dark cells mark visible keys. The first end marker is a target for the preceding token, yet the prediction across the boundary is excluded from the loss.}\label{fig:data-pipeline-manifest}
 \end{figure}
 
 \section{Tokenization as a Modeling Choice}
 \index{tokenizer}\index{byte pair encoding}\index{SentencePiece}\index{byte fallback}\index{tokenization!byte fallback}\index{special token}\index{tokenization!special tokens}
 \label{sec:tokenization-modeling-choice}
 
-A tokenizer is a lossy modeling interface even when it is exactly reversible at the byte or character level. It chooses the units over which the model predicts probabilities. Word-level tokenizers have intuitive units but fail on rare words, names, spelling variants, code, and multilingual text. Character-level tokenizers avoid unknown words but make sequences much longer. Subword tokenizers occupy the middle: frequent strings become single tokens, while rare strings decompose into smaller pieces.
+A reversible tokenizer preserves a string and changes the prediction problem at the same time. For example, a product identifier may be a single frequent token or a sequence of letters and digits. In the first representation the model makes one choice among vocabulary entries. In the second, it can share pieces with other identifiers but must make several correct choices in succession. Word, character and subword systems occupy different points in this trade-off.
 
-Byte-pair encoding (BPE) adapts a compression idea to subword segmentation by repeatedly merging frequent adjacent symbols \cite{sennrich2016neural}. In a simple word-internal version, the initial vocabulary contains characters, and each merge replaces the most frequent pair with a new symbol. After $M$ merges, the final vocabulary contains the original alphabet plus learned merges. Modern GPT-style tokenizers often operate close to bytes so they can represent arbitrary Unicode text without an unknown-token failure. SentencePiece made another important design choice: it trains subword models directly from raw text rather than assuming a pre-tokenized word sequence, and it supports both BPE and unigram language-model tokenization \cite{kudo2018sentencepiece}. These details matter for languages without whitespace word boundaries, code, mathematical notation, and mixed-script documents.
+Byte-pair encoding (BPE) adapts data compression to subword segmentation by iteratively merging frequent adjacent symbol pairs~\cite{sennrich2016neural}. A basic word-internal variant starts from an alphabet of characters and replaces the most common pair with a fresh symbol during each of $M$ merge steps. Modern GPT-style tokenizers apply merges directly over raw bytes so any Unicode string encodes without falling back to an unknown-token symbol. SentencePiece further removes whitespace pre-tokenization by fitting BPE or unigram language-model segmentations directly to raw character streams~\cite{kudo2018sentencepiece}. Avoiding hard whitespace assumptions improves segmentation across unsegmented scripts such as Chinese or Japanese, indented source code, mathematical TeX, and mixed-script text.
 
-For a corpus $\mathcal{C}$ and tokenizer $\tau$, a useful diagnostic is token efficiency. For language or domain group $g$, define
+Count adjacent pairs in Figure~\ref{fig:bpe-merges} without crossing word boundaries. Both l followed by o and o followed by w occur four times. Break the tie by choosing the first pair. The new symbol lo is then adjacent to w four times. The second merge reduces the number of tokens by another four. A reproducible tokenizer needs the order of the merges as well as its final vocabulary.
+
+\begin{figure}[htbp]
+\centering
+\FigMerges
+\Description{Three occurrences of low, one of lower and two of new start with twenty characters. The two merges leave sixteen then twelve tokens.}
+\caption{Two within-word BPE merges on six word occurrences. The totals weight each displayed row by its frequency. Spaces and end markers are excluded.}\label{fig:bpe-merges}
+\end{figure}
+
+Because segmentation determines how much text fits inside a fixed context window, we measure compression on corpus $\mathcal{C}$ under tokenizer $\tau$ for each language or domain group $g$. Bytes per token, the inverse of subword fertility (tokens per word or byte), is given by
 \begin{equation}
   \rho_g = \frac{\sum_{d\in \mathcal{C}_g} \mathrm{bytes}(d)}
                  {\sum_{d\in \mathcal{C}_g} |\tau(d)|}.
 \end{equation}
-Higher $\rho_g$ means more bytes fit into the same context window. This is not automatically better, because bytes are not semantic units, but a very low value often indicates that the model must spend many decoding steps on text that humans would regard as short. Token efficiency is also an inference cost: autoregressive generation pays one forward pass per output token, so a tokenizer that expands a language by 40\% relative to another tokenizer imposes a direct latency and cost penalty for that language.
+A larger $\rho_g$ means that a given number of tokens represents more bytes in this corpus. Byte counts depend on encoding, so compare tokenizers on the same strings before drawing conclusions about languages. An alternative statistic, token fertility, counts tokens per unit such as a word. Report the segmentation rule used to define that unit, especially for scripts without spaces between words.
 
-The tokenizer and the model checkpoint are coupled. The embedding matrix has shape $V \times d_{\mathrm{model}}$, where $V$ is vocabulary size. Changing the tokenizer after pretraining changes token ids, special-token conventions, and the distribution of sequence lengths. Vocabulary extension can be useful for domain adaptation, but it is not a harmless metadata edit: new rows in the embedding and output matrices must be initialized and trained, old tokens may split the same string differently, and tied input-output embeddings make the change affect both reading and generation. A production system should therefore version the tokenizer, the chat template, special tokens, normalization rules, and model weights together.
+Suppose the same passage takes 100 tokens with one tokenizer and 140 with another. The second representation requires 40\% more prediction steps to reproduce the passage by ordinary autoregressive decoding. The corresponding wall time need not rise by 40\%. A larger vocabulary, different batch composition, or a change in cache traffic can alter the time per step.
+
+A vocabulary of size $V$ indexes an embedding table of shape $V\times d_{\mathrm{model}}$. Reassigning even one common ID makes a previously trained row represent the wrong string. Adding entries leaves old IDs intact if the vocabulary is extended in place, yet some strings will now be segmented differently. The new input rows and output scores need training. With tied weights, one row serves both roles. Save normalization rules, special tokens and the chat template with the vocabulary and weights.
 
 \paragraph{Implementation note.}
-A tokenizer pipeline should be tested as a reversible function before it is used for training. The tests should include empty strings, whitespace-only strings, non-ASCII names, code indentation, emoji, malformed Unicode, markup, and the exact special tokens used by the model. If a tokenizer has a beginning-of-sequence token, end-of-sequence token, padding token, or chat role markers, the training code should state which component inserts each token. Silent double insertion of BOS or EOS tokens is a common source of off-by-one labels and surprising loss curves.
+Before launching a training run, test the tokenizer as a round-trip mapping from strings to IDs and back. Include empty inputs, pure whitespace, accented names, Python indentation, emoji sequences, malformed UTF-8 byte sequences, markup tags, and reserved control tokens. Document whether the tokenizer or the data loader appends beginning-of-sequence (BOS), end-of-sequence (EOS), padding, and role delimiters. When both layers silently insert BOS or EOS markers, duplicated boundary tokens shift target alignments by one position and distort early loss curves.
 
-Educational BPE implementations are useful for learning the algorithm, but their contracts are often not GPT contracts. A word-level BPE script may lowercase text, call a word-punctuation tokenizer, reserve \texttt{SOW}/\texttt{EOW}/\texttt{UNK}/\texttt{PAD} markers, and pad every sequence to a fixed length. A GPT-style byte-level tokenizer instead aims to represent arbitrary bytes without an unknown-token path, and training usually packs variable-length text into streams rather than padding every record. A book or model card should therefore say which tokenizer family is being used, how special tokens are inserted, whether text is normalized or lowercased, and whether decoding is expected to be exactly reversible.
+Classroom BPE scripts clarify the merge loop, yet their assumptions differ sharply from production byte-level pipelines. A pedagogical word-level script often lowercases input, splits on punctuation, reserves \texttt{SOW}, \texttt{EOW}, \texttt{UNK}, and \texttt{PAD} symbols, and pads every sentence to a uniform width. Production GPT-style tokenizers preserve case, encode arbitrary byte sequences without an unknown-token branch, and feed variable-length documents into continuous packed streams. Technical documentation should state the tokenizer algorithm, normalization steps, special-token insertion rules, and whether decoding reconstructs the exact input bytes.
 
 \section{Corpus Construction and Mixtures}
 \index{data mixture}\index{deduplication}\index{data filtering}\index{data!filtering}\index{licensing}\index{data!licensing}
 \label{sec:corpus-construction-mixtures}
 
-A corpus record should be more than a text field. A defensible record includes at least a stable document id, source, acquisition date, license or terms category, language, content type, filtering decisions, and enough lineage to reproduce exclusions. In large projects the raw corpus, filtered corpus, tokenized corpus, and packed training stream should have separate manifests. Without those manifests, it is hard to explain why a model learned a behavior, whether a benchmark was contaminated, or whether a source can be redistributed.
+A corpus record needs rich metadata alongside its raw string. Tracking a stable document identifier, origin URL or archive, crawl date, license category, detected language, format type, and filter outcomes allows engineers to reproduce inclusion decisions later. Large-scale pipelines maintain distinct manifests for the raw dump, filtered documents, tokenized shards, and packed training blocks. Those linked records make it possible to trace anomalous model outputs, check for benchmark leakage, and honor takedown or licensing restrictions without guessing what entered the run.
 
-Corpus mixtures are usually heterogeneous. Web pages provide scale and diversity; books provide long-form prose; code provides formal syntax and executable patterns; math and scientific text provide notation and derivations; dialogue and instruction data provide interaction patterns; domain corpora provide specialized vocabulary and tasks. If mixture component $i$ contains $D_i$ available tokens and is sampled with probability $p_i$, then a training run of $S$ tokens will expose the model to approximately
+A training mixture assigns a share of the available predictions to each source. Let $D_i$ count the tokens available from source $i$ and let $p_i$ denote its target share of sampled tokens. Over a run of $S$ tokens the expected exposure is
 \begin{equation}
   E_i = S p_i
 \end{equation}
-tokens from that component, possibly over multiple epochs when $E_i > D_i$. A small high-quality component can therefore be intentionally upsampled, but repeated exposure increases memorization and overfitting risk. Mixture weights are modeling assumptions and should be reported with enough precision to interpret downstream behavior.
+tokens. If $E_i>D_i$, the run must reuse at least some of those tokens. Consider a collection of two million tokens assigned one tenth of a hundred-million-token run. It contributes ten million tokens, equivalent to five passes through the collection. This is an average exposure, not a guarantee that each page is seen five times.
 
-Filtering is a sequence of recall-precision tradeoffs. Language identification can remove off-target text but harm code-switching and low-resource languages. Quality classifiers can remove boilerplate but also encode the biases of their training labels. Toxicity filters can reduce harmful content but remove documents that discuss abuse, medical issues, or newsworthy events in necessary context. Exact rules should be logged because a model trained on the absence of certain topics can fail just as seriously as a model trained on their worst examples.
+The unit of sampling matters. If two sources supply equally many documents but their mean lengths are 100 and 900 tokens, drawing documents with equal probability and reading them in full gives the second source about 90\% of the tokens over a long run. To target equal token shares, draw fixed-length spans or adjust the source probabilities for length.
 
-Deduplication is both a quality intervention and an evaluation intervention. Exact deduplication removes byte-identical or normalized-identical records. Near deduplication uses shingles, hashes, or embedding-like signatures to remove documents with large overlapping spans. Lee et al. show that duplication in language-model datasets can increase memorized generations and distort validation estimates, and that deduplication can reduce memorization while improving training efficiency \cite{lee2022deduplicating}. The important practical distinction is scope. Deduplicating within the training split reduces overweighted examples; deduplicating between training and evaluation protects benchmark validity; deduplicating across licenses may be required to remove a prohibited source that was mirrored elsewhere.
+Every heuristic filter trades recall against precision. Language classifiers drop foreign noise while inadvertently discarding bilingual code-switching and dialects with scarce labeled examples. Learned quality scorers strip navigation boilerplate, yet they frequently penalize vernacular prose that diverges from Wikipedia or news articles, which often serve as positive training references. Keyword or classifier toxicity screens curb abusive language while potentially erasing clinical discussions, historical records, or legal reporting. Recording filter thresholds and retain rates exposes blind spots created when entire topics vanish from the corpus.
+
+Exact matching finds repeated byte strings or repeated normalized strings, depending on the chosen representation. Near-duplicate detection can group pages whose navigation bars or dates differ. Assign the entire group to one split before sampling training and validation data. Removing duplicates can reduce memorization~\cite{lee2022deduplicating}. Check which material the rule removes as well. A shared header is weak grounds for discarding two manuals with different safety instructions.
 
 \paragraph{Implementation note.}
-Store filtering and deduplication decisions as data, not only as logs. A common pattern is a document table with boolean columns such as \texttt{is\_language\_ok}, \texttt{is\_quality\_ok}, \texttt{is\_dedup\_kept}, and \texttt{is\_eval\_overlap}. That table lets later investigators reconstruct why a document is absent from the final training stream without rerunning every expensive filter.
+Record filter outcomes as structured columns rather than transient console messages. Attaching boolean flags such as \texttt{is\_language\_ok}, \texttt{is\_quality\_ok}, \texttt{is\_dedup\_kept}, and \texttt{is\_eval\_overlap} to a document metadata table preserves a complete audit trail. Engineers can then inspect dropped records, measure filter overlap, or rebuild a new corpus mixture without re-running expensive classifiers over terabytes of text.
 
 \section{Packing Text into Training Sequences}
 \index{sequence packing}\index{attention mask}\index{label masking}\index{label masking!packed sequences}\index{packed sequence}
 \label{sec:packing-text-training-sequences}
 
-Accelerators prefer dense rectangular tensors, but documents have variable length. A simple batching scheme pads each document to the maximum length in the batch. Padding is easy to reason about, but it wastes compute whenever lengths vary. If a batch has lengths $\ell_1,\ldots,\ell_B$ and maximum length $T$, the useful-token fraction is
+Matrix multiplication units achieve peak throughput on dense rectangular arrays, whereas natural documents span anywhere from a few tokens to whole books. Naive batching pads shorter sequences up to the longest item in the batch. Whenever document lengths $\ell_1,\ldots,\ell_B$ sit well below the batch ceiling $T$, padding leaves a large share of slots idle, yielding an active token fraction
 \begin{equation}
   \eta_{\mathrm{pad}} = \frac{\sum_{b=1}^{B}\ell_b}{BT}.
 \end{equation}
-A value of $\eta_{\mathrm{pad}}=0.55$ means 45\% of attention and feed-forward work is spent on padding positions unless kernels explicitly skip them. Pretraining systems therefore usually concatenate tokenized documents into long streams, insert separator or EOS tokens, and slice fixed-length blocks. This approach keeps utilization high but creates another contract: the model may see unrelated documents adjacent in a context window. EOS tokens, document-boundary masks, or careful packing policies determine whether that adjacency becomes a training signal.
+If $\eta_{\mathrm{pad}}=0.55$, padding occupies 45\% of the available positions. That fraction describes empty slots. It gives the wasted fraction of uniform per-position work only when a kernel actually processes those slots. Attention compares pairs of positions, and variable-length kernels may omit padding altogether.
 
-For causal language modeling, a packed block of length $T+1$ often yields inputs $x_{1:T}$ and labels $x_{2:T+1}$. This one-token offset is simple, but it is also the source of many bugs. Padding labels should be set to an ignore index, not to the padding token id, unless the model is intentionally trained to predict padding. In instruction tuning, prompt tokens are commonly masked so that the model is optimized only on the assistant response. If the labels include user tokens, the model is trained partly to imitate the user rather than to answer the user.
+Concatenating documents fills these slots. A slice of $T+1$ tokens can supply inputs $x_{1:T}$ and targets $x_{2:T+1}$. For independent documents, suppress the target that crosses each boundary and block attention to earlier documents. An end-of-sequence marker by itself accomplishes neither operation. If the intended training distribution is a continuous stream, cross-document conditioning may be deliberate. State which distribution the data loader implements.
 
-Packed datasets also have systems costs. Token streams are large enough that random Python string processing becomes a bottleneck. Practical training pipelines use memory-mapped arrays, binary shards, precomputed indexes, pinned host memory, and asynchronous transfer to the accelerator. Sequence length is a compute multiplier: attention score tensors scale as $BHT^2$ for batch size $B$, heads $H$, and sequence length $T$. Even when efficient attention kernels reduce memory traffic, longer packed blocks still increase arithmetic and KV-cache size.
+Read the packed row in the figure again. Both occurrences of E are legitimate targets. The first E should be predicted from $b$ and the second from $d$. It is the prediction made at the first E that would otherwise learn the unrelated token $c$. Inserting a start token for each document would give $a$ and $c$ their own prediction sites.
 
-Fixed-block binary datasets add one more reproducibility contract. A robust shard records a small header with magic bytes or version, dtype, chunk size, and block size, then stores token ids in fixed-size chunks that can be memory-mapped without reparsing text. Distributed loading must shard files or chunks by both process rank and dataloader worker id; sharding only by worker id can make different data-parallel ranks consume the same examples. If chunks are prefilled with a separator token, shuffled by block index, or combined from weighted datasets, the separator id, random seed, worker cursor, and dataset weights belong in the run manifest and checkpoint.
+Packing can move the bottleneck from arithmetic to input delivery. Precomputed offsets let workers read contiguous spans of a memory-mapped token file. Pinned host buffers and asynchronous copies can overlap transfer with computation. To diagnose a stall, compare step times on a fixed, already resident batch with those from the real loader. A large gap warrants tracing reads and copies before changing the model.
 
-The binary stream format is itself part of the data contract. Character-level toy corpora and GPT-2 BPE corpora can be saved as \texttt{uint16} because their token ids are below $65{,}536$, but a 100k-plus multilingual vocabulary cannot. The preprocessing artifact should therefore store the dtype, tokenizer or \texttt{meta.pkl}, vocabulary size, special-token ids, train/validation split rule, and whether an end-of-text token was inserted between documents. Loading a \texttt{uint16} stream with the wrong tokenizer can silently produce plausible-shaped tensors with meaningless ids.
+The logical score tensor has $BHT^2$ entries for batch size $B$, head count $H$ and sequence length $T$. At fixed batch size, doubling the length quadruples that entry count. At fixed total tokens per batch, it doubles it. Always state which of these experiments a throughput comparison represents.
+
+Prebuilt binary shards require self-describing headers so training runs remain reproducible across machines. Writing a short preamble containing magic bytes, format version, integer data type, chunk length, and context block width lets loaders memory-map token arrays directly without guessing layout rules. Under distributed data parallelism, file readers must partition shards jointly across process rank and local worker ID, since partitioning by worker ID alone feeds identical batches to every GPU replica. Recording separator token IDs, block-shuffle seeds, file byte cursors, and mixture sampling states inside checkpoints enables deterministic mid-epoch resumption.
+
+Choosing the integer width of a binary token shard constrains which vocabularies it can represent. Toy character models and 50,257-token GPT-2 vocabularies fit comfortably inside unsigned 16-bit integers (\texttt{uint16}) because every ID sits below $65{,}536$, whereas modern 100k-plus multilingual vocabularies overflow 16 bits and require 32-bit storage or variable-length encoding. Preprocessing scripts should save a companion metadata file (such as \texttt{meta.pkl}) specifying integer dtype, tokenizer digest, vocabulary cardinality, special-token indices, split boundaries, and inter-document EOS conventions. Mismatching a \texttt{uint16} shard with a newer tokenizer yields valid tensor shapes filled with gibberish token sequences.
 
 \section{Training Signals Beyond Pretraining}
 \index{supervised fine-tuning}\index{preference data}\index{reward signal}\index{synthetic data}
 \label{sec:training-signals-beyond-pretraining}
 
-Pretraining supplies broad continuation behavior, but assistant systems need additional signals. Supervised instruction tuning (SFT) trains on demonstrations. A typical record has a prompt, optional context, and a target response. The loss is still cross-entropy, but the label mask changes:
+Next-token pretraining produces a general text completion model rather than a helpful dialogue agent. Supervised fine-tuning (SFT) steers generation toward task execution by training on formatted prompt-response demonstrations. Although optimization still minimizes token-level cross-entropy, a binary target mask restricts loss accumulation to the index set of target tokens
 \begin{equation}
   \mathcal{L}_{\mathrm{sft}}(\theta)
   = -\frac{1}{|\mathcal{A}|}\sum_{t\in \mathcal{A}}
       \log p_{\theta}(x_t \mid x_{<t}),
 \end{equation}
-where $\mathcal{A}$ indexes assistant-response tokens. The formatting template is part of the data. Role tags, stop tokens, and tool-call delimiters must match the inference template, or the model is trained under one protocol and served under another.
+where $\mathcal{A}$ collects only the positions belonging to assistant turns. Chat delimiters act as learned control signals during this phase. Role headers, turn-end markers, and tool-invocation tags used during SFT must match the production serving parser byte for byte, or deployment prompts will trigger out-of-distribution continuations.
 
-Preference data changes the signal from a single target to comparisons. A record may contain a prompt, a chosen response, and a rejected response. \rlhf trains a reward model and then optimizes a policy against that reward under a regularization constraint \cite{ouyang2022training}; direct preference optimization fits a policy more directly from paired preferences \cite{rafailov2023direct}. In both cases, the data does not reveal a universal human preference. It reveals preferences under a rubric, annotator pool, user population, and model sample distribution. Changing any of those can change the meaning of the same pair.
+Preference optimization replaces single reference demonstrations with comparative judgments over candidate outputs. Typical datasets pair one prompt with a preferred completion and a dispreferred completion drawn from a policy checkpoint. Reinforcement learning from human feedback (RLHF) fits a scalar reward model to these comparisons before updating the generator under a Kullback-Leibler divergence penalty~\cite{ouyang2022training}, whereas direct preference optimization (DPO) expresses the reward implicitly to update policy log-ratios in closed form~\cite{rafailov2023direct}. Neither method uncovers a timeless human utility function. Pairwise labels reflect a specific annotation rubric, rater cohort, prompt distribution, and policy sampling temperature, meaning a preference pair collected for concise coding help can degrade open-ended creative writing.
 
-Verifier data and tool traces are yet another signal. A math verifier may label only final answers, intermediate steps, or executable programs. A tool-use trace may include hidden retrieval calls, database queries, or code execution. These traces should be separated from ordinary assistant text because they teach different behavior and may include private credentials, proprietary schemas, or brittle tool outputs.
+Outcome verifiers and multi-step tool trajectories provide structured supervision beyond prose preferences. Automated math graders verify final boxed expressions, score intermediate algebraic steps, or execute candidate Python programs against unit tests. Agent trajectories interleave natural-language reasoning with search queries, SQL commands, and raw execution stdout. Storing tool transcripts separately from standard dialogue demonstrations lets loaders mask external environment outputs from the generative loss while scrubbing leaked API keys, internal database schemas, and transient network errors.
 
-Retrieval corpora are not training labels, but they are still data. Dense retrieval systems use embedding models and nearest-neighbor indexes to provide evidence at inference time \cite{karpukhin2020dense,lewis2020retrieval}. Their chunking, metadata, freshness, and access controls affect the generated answer as much as the base model does. A retrieval corpus should be evaluated for recall and attribution, not only for downstream answer quality, because a generator can produce plausible answers even when the retriever failed.
+External retrieval indexes influence system outputs at inference time without modifying model parameters. Retrieval-augmented generation (RAG) pipelines encode document chunks into dense vectors and query approximate nearest-neighbor structures to inject relevant passages into the prompt~\cite{karpukhin2020dense,lewis2020retrieval}. Chunk granularity, passage metadata, index update frequency, and user access permissions govern factual accuracy alongside the generator's weights. Evaluate retrieval recall and citation faithfulness independently of final answer fluency, since capable language models frequently synthesize confident prose even when retrieved passages miss the answer.
 
 \section{Contamination, Evaluation, and Provenance}
 \index{benchmark contamination}\index{evaluation contamination}\index{data provenance}\index{data!provenance}
 \label{sec:contamination-evaluation-provenance}
 
-Evaluation requires separation between the evidence used for training and the evidence used for measurement. Contamination can be exact, near duplicate, paraphrastic, or procedural. A benchmark solution may appear in a GitHub repository; a multiple-choice question may appear in a web page with reordered options; a code benchmark may be present in a tutorial; a synthetic instruction dataset may have been generated from benchmark prompts. Public benchmarks are especially vulnerable because model developers can optimize prompts, filters, and post-training data against them. Recent work on benchmark leakage and contamination detection should be read as a warning that a high score is not self-validating \cite{shi2023detecting,xu2024benchmark}.
+Reliable evaluation depends on strict isolation between training corpora and test suites. Benchmark leakage ranges from verbatim test files in code repositories and scraped web quizzes with shuffled multiple-choice options to tutorial walkthroughs and synthetic SFT sets distilled from evaluation prompts. Widely circulated public leaderboards invite inadvertent tuning as practitioners select corpus filters, mixture weights, and prompt templates that boost familiar test scores. Empirical audits of pretraining corpora demonstrate that surface performance gains often trace back to undetected test overlap rather than broader reasoning~\cite{shi2023detecting,xu2024benchmark}.
 
-A practical contamination audit should run at several levels: normalized string matching, token n-gram overlap, document-source overlap, and semantic or template-level review for high-value benchmarks. The audit should be asymmetric. It is not enough to ask whether the exact benchmark item appears in training data; one should also ask whether explanations, answer keys, generated variants, or translated versions appear. When a benchmark is used for model selection, its prompts and labels should be access-controlled like test data in any other empirical science.
+Thorough decontamination combines multiple matching granularities: case- and punctuation-normalized substring scans, token n-gram collisions, URL or repository domain exclusions, and embedding-based paraphrase checks on high-stakes test suites. Searches must account for asymmetric leakage between short prompts and verbose web documents. Checking whether an exact question string appears in the corpus misses leaked solution manuals, worked explanations, translated variants, and unit-test harnesses. Hold-out benchmarks used to select production checkpoints belong behind strict access controls rather than in public web repositories.
 
-Provenance and licensing are publication constraints. Notes, slides, notebooks, code repositories, datasets, figures, and model outputs can be useful research artifacts, but they should not be copied into a textbook unless their license and authorship permit it. The safer pattern is to use such material to identify topics and then write original exposition from primary sources. For datasets, provenance review should record the source license, whether redistribution is allowed, whether personal data may be present, whether robots or platform terms restrict collection, and whether generated derivatives can be published.
+Keep a source record for each collection. State where the text came from, the applicable terms, which transformations were applied, and how deletion requests reach downstream shards. A document that is useful for evaluation may have different conditions of use from a training source. Ask the data owner to resolve uncertain permissions before redistribution.
 
-\paragraph{Quantitative audit lens.}
-A useful data chapter should give readers quantities they can compute. For mixture component $i$, track the tuple
+\paragraph{Counting exposure.}
+Quantitative accounting connects corpus curation directly to optimization dynamics. For each mixture source $i$, summarize token volume and curation status in a six-element summary vector
 \begin{equation}
   m_i = (D_i, p_i, E_i, r_i, q_i, c_i),
 \end{equation}
-where $D_i$ is available token count, $p_i$ sampling probability, $E_i=Sp_i$ expected exposure in a run of $S$ tokens, $r_i=E_i/D_i$ expected repeat rate, $q_i$ a quality score or filter stratum, and $c_i$ a contamination-risk flag. The repeat rate $r_i$ is especially important: a curated mathematical set may deserve upsampling, but high $r_i$ increases memorization and can make validation look better than deployment. This tuple forces data design to be discussed in the same units as optimization and evaluation.
+tracking available unique tokens $D_i$, token sampling share $p_i$, expected tokens drawn $E_i=Sp_i$ across a budget of $S$ total training tokens, expected epoch repeat factor $r_i=E_i/D_i$, quality tier $q_i$, and benchmark-overlap indicator $c_i$. Inspecting the repeat factor $r_i$ reveals hidden memorization hazards early. While a small, verified theorem-proving set often warrants upsampling, pushing $r_i$ across dozens of passes inflates validation metrics on similar templates while encouraging verbatim recall during deployment. Expressing corpus mixtures through these explicit counts keeps data design grounded in the same token budgets used for scaling and compute planning.
 
 \section{Key Terms}
 \label{sec:chapter-two-key-terms}
 
 \begin{description}[Decontamination]
-\item[Byte fallback] A tokenizer design that can represent arbitrary text by falling back to byte-level units instead of producing unknown tokens.
-\item[Contamination] Overlap between training or development data and evaluation data that invalidates a generalization estimate.
-\item[Deduplication] Removal or downweighting of exact or near-duplicate records within or across data splits.
-\item[Mixture weight] The probability with which a data component is sampled during training.
-\item[Sequence packing] Concatenating tokenized records into fixed-length training blocks to reduce padding waste.
-\item[Tokenizer-model coupling] The dependency between a model checkpoint and the tokenizer, vocabulary, special tokens, and formatting rules used to train it.
+\item[Byte fallback] A tokenization mechanism that encodes out-of-vocabulary characters as raw UTF-8 byte tokens rather than emitting an unknown-token symbol.
+\item[Contamination] Direct, paraphrased, or structural overlap between training corpora and evaluation benchmarks that inflates measured generalization.
+\item[Deduplication] Identifying and removing exact or near-identical text spans within a corpus or across train and evaluation splits.
+\item[Mixture weight] The relative token or document sampling probability assigned to an individual source within a multi-corpus training stream.
+\item[Sequence packing] Concatenating variable-length tokenized documents with boundary markers into uniform context blocks to eliminate padding waste.
+\item[Tokenizer-model coupling] The architectural binding between trained model weights and the exact vocabulary, merge table, special tokens, and templates used during training.
 \end{description}
 
+\Needspace{24\baselineskip}
 \section{Exercises}
 \label{sec:chapter-two-exercises}
 
 \begin{enumerate}
-\item Train a tiny BPE tokenizer on a small corpus with English prose, Python code, and Chinese text. Report token counts for the same five strings before and after 50, 500, and 5000 merge operations.
-\item Given three data components with available sizes $D=(20,200,2000)$ million tokens and mixture weights $p=(0.4,0.3,0.3)$, compute how many epochs of each component are seen during a 1 billion token run. Which component has the highest memorization risk?
-\item Design a label mask for a chat SFT example with system, user, assistant, and tool messages. State exactly which tokens contribute to the loss and why.
-\item Implement an exact decontamination check between a toy training set and a toy benchmark using normalized 13-gram overlap. List two cases that this method will miss.
-\item For a retrieval corpus, propose metadata fields that would allow answers to cite source, date, license, and access permissions. Explain how missing metadata can create a safety or publication problem.
+\item Fit a byte-level or character-initialized BPE tokenizer on a mixed corpus of English prose, Python functions, and Chinese sentences. Tabulate token counts and bytes per token for five held-out test strings at 0, 50, 500, and 5000 merges.
+\item\label{ex:guided-02} Three sources contain 20, 200 and 2,000 million token positions after deduplication. Assign them shares of 0.4, 0.3 and 0.3 in a billion-token run. Calculate each source's expected exposure and equivalent passes. Which would you check first for memorization?~\hyperref[sol:guided-02]{\textcolor{Sea}{\textit{Solution}}}.
+\item Write a Python function that builds token IDs and a boolean loss mask for a multi-turn chat record containing system, user, assistant, and tool-output messages. Justify why specific message roles are excluded from the cross-entropy sum.
+\item Write a Python script that flags benchmark leakage between a small training corpus and a test set using case-folded, punctuation-stripped 13-gram token overlap. Provide two concrete examples of contaminated test items that escape this detector.
+\item Specify a JSON metadata schema for retrieval chunks that tracks document origin, timestamp, license tier, and user access-control groups. Describe one security failure and one copyright violation caused by dropping these fields before indexing.
 \end{enumerate}

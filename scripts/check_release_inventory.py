@@ -47,7 +47,7 @@ CATEGORIES = (
     ),
     InventoryCategory(
         "publication website assets",
-        ("index.html", "assets/site.css", "assets/*.png"),
+        ("index.html", "robots.txt", "sitemap.xml", "assets/site.css", "assets/*.png"),
     ),
     InventoryCategory(
         "Springer template package",
@@ -69,6 +69,7 @@ CATEGORIES = (
         (
             "book/book.tex",
             "book/book_zh.tex",
+            "book/illustrations.tex",
             "book/preface.tex",
             "book/ethics.tex",
             "book/acronym.tex",

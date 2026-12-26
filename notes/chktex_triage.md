@@ -1,6 +1,6 @@
 # ChkTeX Triage
 
-Date: 2026-05-25
+Date: 2026-12-25
 
 ## Scope
 
@@ -15,19 +15,19 @@ The Chinese readable edition is excluded from this automated pass because mixed 
 ## Current Distribution After Fixes
 
 ```text
-1     45   Command terminated with space.
-2     278  Non-breaking space (`~') should have been used.
-12    4    Interword spacing (`\ ') should perhaps be used.
-13    17   Intersentence spacing (`\@') should perhaps be used.
-24    366  Delete this space to maintain correct pagereferences.
-38    9    You should not use punctuation in front of quotes.
+1     38   Command terminated with space.
+2     0  Non-breaking space (`~') should have been used.
+12    0    Interword spacing (`\ ') should perhaps be used.
+13    12   Intersentence spacing (`\@') should perhaps be used.
+24    320  Delete this space to maintain correct pagereferences.
+38    4    You should not use punctuation in front of quotes.
 44    0    User Regex: use booktabs rules.
 ```
 
 ## Disposition
 
 - `1`: Do not gate. Most hits are intentional `xspace` macros such as `\llms` and `\transformers`.
-- `2`: Review opportunistically. Non-breaking spaces after citations and references improve typography but are too numerous for a hard gate at this stage.
+- `2`: Review opportunistically. Citation and reference spacing has been normalized. The original warning ceiling is retained as a regression limit.
 - `3`: Gate. The focused pass now has 0 remaining mathematical grouping warnings.
 - `12`: Do not gate. This is a sentence-spacing preference around abbreviations and macros.
 - `13`: Do not gate. This is a sentence-spacing preference around abbreviations and macros.
@@ -50,4 +50,4 @@ make chktex-review
 
 The latest `make chktex-budget-check`, `make chktex-focused-check`, and `make chktex-review` runs produce no budget or focused-warning failures after the house-style mutes.
 
-The latest `make chktex-triage-check` run confirmed 7 ChkTeX triaged warning classes and 719 current ChkTeX warning hits: `1:45/45`, `2:278/278`, `12:4/4`, `13:17/17`, `24:366/366`, `38:9/9`, and `44:0/0`.
+The latest `make chktex-triage-check` run confirmed 7 ChkTeX triaged warning classes and 374 current ChkTeX warning hits: `1:38/45`, `2:0/278`, `12:0/4`, `13:12/17`, `24:320/366`, `38:4/9`, and `44:0/0`.

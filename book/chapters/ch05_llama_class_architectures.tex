@@ -1,17 +1,17 @@
 \chapter{LLaMA-Class Architectures}
 \label{ch:llama-class-architectures}
 
-\abstract{This chapter studies the architectural conventions used by modern open decoder models: RMSNorm, RoPE and YaRN-style scaling, SwiGLU-style feed-forward networks, grouped-query attention, KV cache design, latent attention variants, long-context extensions, and mixture-of-experts variants. LLaMA-class models are not a different species from GPT; they are a refined decoder-only recipe whose details change stability, memory, throughput, and context behavior.}
+\abstract{Two decoders can have the same hidden width and number of query heads yet require very different amounts of memory to generate a token. The difference becomes visible when we separate the projections used to read context from the states that persist in the cache. This chapter derives those costs alongside RMS normalization, rotary position embeddings and gated feed-forward layers. It then distinguishes the parameters stored in a mixture of experts from those used for a particular token.}
 
-\paragraph{Chapter contract.} The reader should leave this chapter able to compare LLaMA-class architectural choices against the basic GPT contract from the previous chapter, quantify their training and serving consequences, and ask which evidence is needed before treating a design as an improvement.
+\paragraph{Learning objectives.} By the end of this chapter, you should be able to derive the effect of a relative rotation on attention, calculate the parameters in a gated layer, compare three layouts for cached keys and values, and distinguish the storage cost of an expert from its per-token use.
 
 \section{What Makes a Decoder LLaMA-Class}
 \index{LLaMA}\index{modern decoder}\index{decoder-only Transformer}
 \label{sec:what-makes-llama-class}
 
-Modern open \llms are mostly decoder-only \transformers, but the defaults have changed since early GPT implementations. LLaMA and its successors popularized a compact recipe: pre-normalized decoder blocks, RMSNorm, rotary position embeddings, bias-free linear layers, SwiGLU-style feed-forward networks, careful tokenizer and data choices, and post-training pipelines that make the base model usable as an assistant \cite{touvron2023llama,touvron2023llama2,dubey2024llama3}. Later families add grouped-query attention, longer context, stronger multilingual and code mixtures, tool-oriented post-training, and sparse mixture-of-experts variants \cite{ainslie2023gqa,deepseek2024v3,kimi2025k2}.
+The name LLaMA describes a family of models. Here it also supplies a useful reference design. Start with a decoder that normalizes each sublayer input, rotates query and key coordinates to encode position, and uses a gated feed-forward layer~\cite{touvron2023llama,touvron2023llama2,dubey2024llama3}. Change one component and ask which tensors change shape. Sharing keys and values changes the size of persistent state. Routing tokens through selected experts changes which weights participate in a forward pass~\cite{ainslie2023gqa,deepseek2024v3,kimi2025k2}.
 
-A LLaMA-class block can be written as
+Let $x^{(\ell)}$ denote the residual stream entering block $\ell$ and $y^{(\ell)}$ its value after attention. Omitting dropout, the block computes
 \begin{align}
   y^{(\ell)}
     &= x^{(\ell)} +
@@ -20,242 +20,231 @@ A LLaMA-class block can be written as
     &= y^{(\ell)} +
        \mathrm{SwiGLU}(\mathrm{RMSNorm}(y^{(\ell)})).
 \end{align}
-This is still the residual-stream structure from Chapter~\ref{ch:transformer-mechanics}. The significance is in the defaults. RMSNorm changes normalization cost and behavior; RoPE changes where positions enter attention; SwiGLU changes MLP expressivity and parameter allocation; grouped-query attention changes the KV-cache budget. These are not cosmetic differences when training or serving billions of parameters.
+This layout preserves the residual-stream design from Chapter~\ref{ch:transformer-mechanics} but changes the internal defaults. RMSNorm modifies normalization, RoPE alters positional encoding, SwiGLU adjusts feed-forward expressivity, and grouped-query attention optimizes the cache capacity. These choices represent significant engineering decisions that shift training stability and inference costs for large-scale models.
 
-Figure~\ref{fig:llama-class-block} summarizes the coupled defaults that make a decoder LLaMA-class in practice.
+In Figure~\ref{fig:llama-class-block} the eight query heads are held fixed. Follow any one circle to the square supplying its keys and values. In the middle panel, four query heads read the same key and value tensors, yet the four queries can give different attention weights. Sharing storage does not force these heads to read the same earlier positions.
 
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
-\resizebox{0.98\textwidth}{!}{%
-\begin{tikzpicture}[node distance=7mm and 8mm]
-\node[llmblock, text width=2.1cm] (x) {Residual\\stream};
-\node[llmblock, right=of x, text width=2.0cm] (r1) {RMSNorm};
-\node[llmblock, right=of r1, text width=2.2cm] (rope) {RoPE on\\$Q,K$};
-\node[llmblock, right=of rope, text width=2.2cm] (gqa) {GQA\\attention};
-\node[llmblock, right=of gqa, text width=2.1cm] (y) {Post-attn\\stream};
-\node[llmblock, below=13mm of x, text width=2.1cm] (y2) {Post-attn\\stream};
-\node[llmblock, right=of y2, text width=2.0cm] (r2) {RMSNorm};
-\node[llmblock, right=of r2, text width=2.2cm] (ffn) {SwiGLU\\or MoE FFN};
-\node[llmblock, right=of ffn, text width=2.1cm] (out) {Next residual\\stream};
-\draw[llmarrow] (x) -- (r1);
-\draw[llmarrow] (r1) -- (rope);
-\draw[llmarrow] (rope) -- (gqa);
-\draw[llmarrow] (gqa) -- (y);
-\draw[llmarrow] (y.south) -- (y2.north);
-\draw[llmarrow] (y2) -- (r2);
-\draw[llmarrow] (r2) -- (ffn);
-\draw[llmarrow] (ffn) -- (out);
-\draw[llmdash] (x.north) .. controls +(0,0.85) and +(0,0.85) .. (y.north);
-\draw[llmdash] (y2.south) .. controls +(0,-0.85) and +(0,-0.85) .. (out.south);
-\node[llmnote, below=8mm of ffn, text width=0.70\textwidth] {The LLaMA-class recipe is a set of coupled defaults. Changing GQA changes serving memory; changing RoPE changes long-context behavior; changing SwiGLU or MoE changes parameter allocation and communication.};
-\end{tikzpicture}
-}
-\Description{Block diagram of a decoder layer in which the residual stream passes through RMSNorm, RoPE-modified query and key vectors, grouped-query attention, another RMSNorm, and a SwiGLU or mixture-of-experts feed-forward layer.}
-\caption{A LLaMA-class decoder block as a contract among normalization, position handling, attention cache structure, and feed-forward capacity. The drawing abstracts from LLaMA, Llama 2/3, DeepSeek-V3, and Kimi K2-style reports without copying any released architecture figure.}
-\label{fig:llama-class-block}
+\FigSharing
+\Description{Each circle denotes a query head and each square a key and value head. Groups of four queries share a square in the middle diagram.}
+\caption{Eight query heads read eight, two or one key-value pairs per position. Relative cache sizes assume equal head widths, sequence lengths and storage precision.}\label{fig:llama-class-block}
 \end{figure}
 
 \section{RMSNorm and Pre-Normalization}
 \index{RMSNorm}\index{normalization!RMSNorm}\index{pre-normalization}
 \label{sec:llama-rmsnorm-prenorm}
 
-RMSNorm rescales a hidden vector without subtracting its mean \cite{zhang2019root}. For $h\in\mathbb{R}^{d}$,
+RMSNorm rescales a hidden vector without subtracting its mean~\cite{zhang2019root}. For $h\in\mathbb{R}^{d}$,
 \begin{equation}
   \mathrm{RMSNorm}(h)
   = g \odot
     \frac{h}{\sqrt{\frac{1}{d}\sum_{j=1}^{d}h_j^2+\epsilon}},
   \label{eq:rmsnorm-llama}
 \end{equation}
-where $g$ is a learned scale vector. Compared with LayerNorm, RMSNorm removes the mean reduction and bias term in common implementations. The saved work is small per vector but large across every token, layer, and generation request. More importantly, it is part of a block recipe that has been empirically stable for deep decoder-only models.
+Here, $g$ denotes a learned scale vector. Unlike LayerNorm, RMSNorm omits the mean-centering and bias terms. This simplifies operations per token, which yields cumulative savings across large models. More importantly, this normalization supports stable gradient flow in deep architectures, preventing numerical drift during extended training.
 
-Pre-normalization means the attention and MLP sublayers see normalized inputs, while residual additions carry unnormalized accumulated state forward. This tends to improve optimization at depth because each sublayer receives a controlled scale even as the residual stream evolves. The final RMSNorm before the language-model head is also important: it makes logits depend on a normalized representation rather than on raw residual scale.
+Pre-normalization ensures that attention and MLP sublayers receive inputs with consistent scales, while residual additions accumulate unnormalized state. This configuration stabilizes deep networks because each block operates on a normalized signal regardless of the progression in the residual stream. A final RMSNorm before the language-model head also ensures that logit distributions remain bounded by normalized representations rather than raw residual values.
 
 \paragraph{Implementation note.}
-RMSNorm is easy to implement incorrectly in mixed precision. The mean of squares should usually be accumulated in a sufficiently stable dtype, and $\epsilon$ should match the checkpoint family. Changing $\epsilon$ or whether the scale is applied before or after casting can produce small logit differences that become visible during long autoregressive generation.
+Implement RMSNorm carefully in mixed-precision regimes. The sum of squares requires a stable data type to avoid precision loss, and $\epsilon$ should align with the model family. Modifying $\epsilon$ or the placement of the scaling operation can cause subtle logit shifts that manifest during long autoregressive sequences.
 
 \section{SwiGLU Feed-Forward Networks}
 \index{SwiGLU}\index{feed-forward network}\index{feed-forward network!SwiGLU}
 \label{sec:llama-swiglu}
 
-The simple GPT MLP expands from $d$ to $4d$, applies GELU, and projects back to $d$. LLaMA-class models often use a gated feed-forward network inspired by GLU variants \cite{shazeer2020glu}:
+Standard GPT feed-forward networks project from $d$ to $4d$, apply GELU, then project back to $d$. Modern LLaMA-class models employ gated variants~\cite{shazeer2020glu}:
 \begin{equation}
   \mathrm{FFN}(h)
   = W_o(\mathrm{SiLU}(W_g h) \odot W_u h).
   \label{eq:swiglu-llama}
 \end{equation}
-There are two input projections, $W_g$ and $W_u$, and one output projection, $W_o$. To keep parameter count near the ungated $4d$ MLP, the hidden width is often set near $(8/3)d$ and rounded to a hardware-friendly multiple. The gate lets the model modulate candidate features elementwise, while the up projection supplies the candidate values.
+This block uses two input projections, $W_g$ and $W_u$, alongside one output projection $W_o$. To match the parameter count of the traditional $4d$ MLP, the hidden width is typically set to $(8/3)d$, then rounded for hardware performance. The gate elementwise modulates features while the up projection provides candidate values.
 
-The feed-forward block is often the largest parameter component of a dense decoder layer. With hidden width $m$, the gated MLP has approximately $3dm$ weights, ignoring biases. A standard $4d$ MLP has approximately $8d^2$ weights. Setting $m\approx (8/3)d$ makes these comparable. Rounding $m$ upward can improve tensor-core utilization but changes parameter count, activation memory, and checkpoint size.
+The parameter count is a useful check on a checkpoint conversion. With width $d$ and intermediate width $m$, the three bias-free projections contain $3dm$ weights. A conventional two-matrix layer that expands to $4d$ has $8d^2$. Matching the two counts gives $m=8d/3$. At $d=4096$ this width is not integral. An implementer may round it to a hardware-friendly multiple. Read the actual width from the checkpoint before allocating the matrices.
 
 \section{Rotary Position Embeddings}
 \index{rotary position embedding}\index{rotary position embedding!scaling}\index{rotary position embedding!NTK scaling}\index{NTK scaling}
 \label{sec:llama-rope}
 
-RoPE applies a position-dependent rotation to query and key vectors before the attention dot product \cite{su2021roformer}. Pair adjacent dimensions and rotate each pair by angle $m\theta_i$ at position $m$. For a two-coordinate pair $u_{2i},u_{2i+1}$, the rotated coordinates are
+RoPE applies position-dependent rotation to query and key vectors~\cite{su2021roformer}. One rotates adjacent dimension pairs by $m\theta_i$ at position $m$. For pair $u_{2i},u_{2i+1}$, the result is
 \begin{equation}
   u'_{2i} = u_{2i}\cos(m\theta_i) - u_{2i+1}\sin(m\theta_i),
   \qquad
   u'_{2i+1} = u_{2i}\sin(m\theta_i) + u_{2i+1}\cos(m\theta_i).
 \end{equation}
-If a query at position $m$ and a key at position $n$ are rotated, their dot product contains
+Rotating queries at $m$ and keys at $n$ results in dot products containing
 \begin{equation}
   {(R_m q)}^{\top}(R_n k)
   = q^{\top}R_m^{\top}R_n k,
 \end{equation}
-and $R_m^{\top}R_n$ depends on the relative offset $n-m$. This is the geometric reason RoPE gives attention access to relative position while remaining compatible with standard dot-product attention.
+The term $R_m^{\top}R_n$ depends solely on the relative offset $n-m$. This geometry allows the model to utilize relative distance within standard dot-product attention mechanisms.
 
-RoPE is not a free long-context solution. A model trained up to one context length has learned to use a particular range of rotation phases. Extrapolating to much longer contexts can create phase patterns that were rare or absent during training. Long-context extensions use methods such as position interpolation, frequency scaling, continued training, sliding attention, or attention biases. ALiBi is a contrasting approach that adds linear distance biases rather than rotating query and key vectors \cite{press2021train}. The evaluation question is not whether a model accepts a longer input tensor, but whether it uses distant evidence reliably without damaging shorter-context behavior.
+For a two-dimensional example, set both unrotated vectors to the same unit vector. Rotate the query by 30 degrees and the key by 90 degrees. Now add 60 degrees to both rotations as in Figure~\ref{fig:rotary-offset}. The dot product stays at one half. This invariance concerns the rotary operation with fixed input vectors. Changing the preceding text can change the input vectors themselves.
 
-Baichuan 2 is a useful reminder that position handling is an architecture choice, not a family label. Its 7B model uses RoPE while its 13B model uses ALiBi, partly to study both multiplication-based and bias-based attention paths in otherwise related multilingual models \cite{yang2023baichuan2}. Such a report should not be reduced to ``LLaMA-like'' or ``not LLaMA-like.'' The positional method affects kernel compatibility, attention masks, long-context extrapolation, and what must be tested during cached decoding.
+\begin{figure}[htbp]
+\centering
+\FigRotary
+\Description{Angles of thirty and ninety degrees become ninety and one hundred fifty degrees. The difference stays at sixty degrees.}
+\caption{Equal shifts preserve the relative angle within one rotary frequency band. The dot product of these two unit vectors is the cosine of their angular separation.}\label{fig:rotary-offset}
+\end{figure}
 
-YaRN-style RoPE extension makes this tradeoff more concrete \cite{peng2023yarn}. Instead of applying one uniform interpolation rule to all rotary dimensions, it treats dimensions by frequency band. The wavelength of dimension $i$ is approximately
+RoPE does not automatically solve long-context modeling. A model trained up to a fixed context length learns to interpret a specific range of rotation phases. Extrapolating beyond this length generates phase patterns that appeared rarely or never during training. Consequently, long-context extensions rely on techniques such as position interpolation, frequency scaling, continued training, sliding-window attention, or explicit attention biases. ALiBi takes a contrasting approach and adds linear distance biases to attention scores instead of rotating query and key vectors~\cite{press2021train}. Proper evaluation goes beyond checking whether a model accepts a longer input tensor. Evaluators must test whether the model uses distant evidence reliably while preserving accuracy on shorter contexts.
+
+Baichuan 2 demonstrates that positional encoding represents an explicit architecture choice rather than a broad family label. Its 7B variant uses RoPE, whereas its 13B variant uses ALiBi. The authors selected this split partly to compare multiplication-based and bias-based attention paths across otherwise related multilingual models~\cite{yang2023baichuan2}. Consequently, technical reports should avoid reducing these designs to coarse labels such as ``LLaMA-like'' or ``non-LLaMA-like.'' The chosen positional method directly governs kernel compatibility, attention-mask construction, long-context extrapolation, and verification requirements during cached decoding.
+
+YaRN-style extensions offer a granular trade-off~\cite{peng2023yarn}. By distinguishing between frequency bands, the model handles position with varying precision. The wavelength for dimension $i$ is
 \begin{equation}
   \lambda_i = \frac{2\pi}{\theta_i},
 \end{equation}
-so high-frequency dimensions complete many rotations within the original context and are important for short-range position modeling, while low-frequency dimensions change slowly and carry longer-range information. YaRN preserves high-frequency components, interpolates low-frequency components, blends the middle band, and rescales attention scores so the longer context does not make attention excessively diffuse. A model report that uses YaRN, NTK-aware RoPE, or another scaling rule should state the original training context, target context, scaling factor, frequency-band rule, whether scaling is static or dynamic at inference time, and how short-context regression was tested.
+so high-frequency dimensions complete many full rotations within the original context window and support short-range position modeling, whereas low-frequency dimensions rotate slowly and carry longer-range positional information. YaRN exploits this separation by preserving high-frequency components, interpolating low-frequency components, and blending intermediate frequencies across the middle band. It also rescales attention logits so that longer sequences do not make attention distributions overly diffuse. Any technical report applying YaRN, NTK-aware RoPE, or a related scaling rule should specify the original training context length, the target context length, the scaling factor, and the frequency-band boundary rule. The report should also state whether inference uses static or dynamic scaling and describe the tests used to check for short-context regression.
 
-Position interpolation and NTK-aware RoPE are not strict train-free extrapolation. Position interpolation replaces $m$ by $m/s$, which keeps positions inside a familiar range but compresses high-frequency dimensions as well as low-frequency ones. NTK-aware scaling changes the RoPE base so interpolation strength grows from high to low frequency, preserving short-range phases better than a uniform scale but still changing the query/key distribution. In practice, long-context reports should treat these changes as a continued-training or adaptation recipe unless they show strong no-training evidence across short- and long-context slices.
+Position interpolation evaluates a position $m$ at $m/s$ for a chosen extension factor $s$. It reduces angular increments even for channels that distinguished nearby tokens well during training. A frequency-dependent change to the RoPE base can preserve more of that local resolution. Whether either rule works without further training is an empirical question. Compare prompts within the original window as well as beyond it, using the same tokenizer, distractors and scoring rule.
 
 \paragraph{Implementation note.}
-RoPE caches must align with the decode cache. In prefill, positions are usually $0,\ldots,T-1$. In cached decoding, the new token's query and key must use the next logical position, not position 0. A one-token error can be almost invisible on short prompts and severe on long generations.
+The first decode step is a useful place to test rotary positions. If prefill assigned indices $0,\ldots,T-1$ to the prompt, the next position is $T$. A new tensor with one row still represents that logical position. Inspect its rotary angle, the key written into the cache and the output for the same position in a full forward pass.
 
-Independent LLaMA implementations make this alignment an API rather than an aside \cite{lightning2023litllama}. A common pattern is to precompute a RoPE cache and a lower-triangular mask cache up to \texttt{block\_size}; during prefill the model slices the first $T$ positions, while during cached decoding it selects rows by an explicit \texttt{input\_pos}. If the runtime also supports a fixed \texttt{max\_seq\_length}, then reaching the limit may roll the KV cache left and overwrite the final slot. That is a sliding-window policy, not just an optimization, and it should be reported because it defines which earlier tokens are no longer visible.
+Independent LLaMA implementations enforce this positional alignment directly through their function interfaces rather than leaving it implicit~\cite{lightning2023litllama}. A standard design precomputes a RoPE phase cache and a lower-triangular causal mask cache up to \texttt{block\_size}. During prefill, the forward pass slices the first $T$ positions from these buffers, whereas during cached decoding it indexes specific rows using an explicit \texttt{input\_pos} argument. When the runtime enforces a fixed \texttt{max\_seq\_length} limit, reaching that capacity can shift the key-value cache leftward and overwrite the final slot. This mechanism implements an active sliding-window attention policy rather than a transparent memory optimization. Authors must report this behavior because it determines which early prompt tokens drop out of the visible context.
 
-Several notebook-scale LLaMA implementations reveal easy mistakes. RoPE is parameterized by head dimension, not model hidden width, and one sine/cosine cache is usually shared across heads and stored as a non-trainable buffer. RoPE is applied to query and key, not value; cached keys should use the same rotated representation that attention reads at decode time. Attention scores should be divided by $\sqrt{d_h}$, not $\sqrt{d_{\mathrm{model}}}$, after heads are split. For GQA, repeating KV heads with \texttt{repeat\_interleave} is a convenient educational way to show sharing before the dot product, but the serving cache should store only $H_{\mathrm{kv}}$ heads. Physically expanding cached keys and values back to $H_q$ heads gives up much of the memory and bandwidth benefit.
+In the usual full-head RoPE implementation, each head uses the same rotary frequencies computed from its head dimension. Some architectures rotate only a subset of coordinates. Check how coordinates are paired before transferring a checkpoint. A layout that pairs adjacent coordinates and one that pairs coordinates from opposite halves of the head require consistent weight layouts. A cache can store rotated keys or rotate them on read. Applying the rotation twice is an error. In this block the values remain unrotated.
 
 \section{KV Cache and Attention Variants}
 \index{KV cache}\index{KV cache!attention variants}\index{KV cache!multi-query attention}\index{KV cache!grouped-query attention}\index{multi-query attention}\index{grouped-query attention}\index{attention!multi-query attention}\index{attention!grouped-query attention}\index{multi-head attention}\index{multi-head latent attention}
 \label{sec:llama-kv-cache-attention-variants}
 
-During autoregressive decoding, every layer stores keys and values from previous tokens. For a dense model with $L$ layers, batch $B$, context length $T$, head dimension $d_h$, and $H_{\mathrm{kv}}$ key-value heads, the approximate cache memory is
+Consider a conventional decoder that stores uncompressed keys and values at all $L$ layers. For $B$ sequences of length $T$, with $H_{\mathrm{kv}}$ key-value heads of width $d_h$, the payload occupies
 \begin{equation}
   \mathrm{bytes}_{\mathrm{KV}}
   = 2BLT H_{\mathrm{kv}} d_h s,
   \label{eq:llama-kv-cache}
 \end{equation}
-where $s$ is bytes per element. Multi-head attention has $H_{\mathrm{kv}}=H_q$, one KV head per query head. Multi-query attention shares a single KV head across all query heads, reducing cache memory and memory bandwidth during decoding \cite{shazeer2019fast}. Grouped-query attention uses an intermediate number of KV heads, grouping several query heads per KV head, and often preserves more quality than full multi-query attention at similar serving benefits \cite{ainslie2023gqa}.
+where $s$ denotes the storage size in bytes per tensor element. Standard multi-head attention sets $H_{\mathrm{kv}}=H_q$, assigning one dedicated key-value head to every query head. Multi-query attention shares a single key-value head across all query heads, which lowers cache memory consumption and reduces memory-bandwidth traffic during autoregressive decoding~\cite{shazeer2019fast}. Grouped-query attention selects an intermediate count of key-value heads by partitioning query heads into equal groups per key-value head. This configuration typically retains higher generation quality than multi-query attention while delivering comparable serving efficiency~\cite{ainslie2023gqa}.
 
-Table~\ref{tab:attention-variants-kv} compares the attention variants by the KV-cache structure they impose.
+Table~\ref{tab:attention-variants-kv} characterizes attention variants based on their cache memory requirements.
 
-\begin{table}[t]
-\caption{Attention variants by KV-cache structure.}
-\label{tab:attention-variants-kv}
-\small
-\begin{tabular}{@{}p{2.8cm}p{2.2cm}p{3.5cm}p{3.1cm}@{}}
+\begin{table}[htbp]
+\caption{Cache payload per token for 32 layers, 32 query heads, width 128 per head and two bytes per element.}\label{tab:attention-variants-kv}
+\TableSetup{6}
+\begin{tabular}{@{}L{.25}R{.17}R{.23}L{.35}@{}}
 \toprule
-Variant & KV Heads & Main Benefit & Main Risk \\
+\TableHead{Design} & \TableHead{KV heads} & \TableHead{KiB/token} & \TableHead{Stored state} \\
 \midrule
-Multi-head attention & $H_q$ & Maximum per-head KV flexibility & Largest decode cache and bandwidth \\
-Multi-query attention & $1$ & Very small KV cache & Quality loss on some tasks or scales \\
-Grouped-query attention & $1 < H_{\mathrm{kv}} < H_q$ & Good memory-quality tradeoff & Requires compatible checkpoint design \\
-Latent or compressed attention & Model-specific & Smaller or transformed memory state & Harder to compare semantics and kernels \\
+\RowKey{MHA} & 32 & 512 & One KV pair per query head. \\
+\addlinespace[2pt]
+\RowKey{GQA} & 8 & 128 & Four queries share one pair. \\
+\addlinespace[2pt]
+\RowKey{MQA} & 1 & 16 & All queries share one pair. \\
+\addlinespace[2pt]
+\RowKey{MLA} & N/A & N/A & Use latent and positional widths for this design. \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Equation~\ref{eq:llama-kv-cache} explains why grouped-query attention became a practical default. Weight memory is paid once per loaded model replica, but KV memory grows with active batch and context. In a long-context serving system, KV cache can dominate capacity. Reducing $H_{\mathrm{kv}}$ improves throughput not only by saving memory, but also by reducing memory bandwidth in token-by-token decoding.
+Use Eq.~\ref{eq:llama-kv-cache} for one sequence in a 32-layer decoder with 32 query heads, head width 128 and two bytes per element. With one KV head for each query head, each new token adds $2\times32\times32\times128\times2=524{,}288$ bytes. Grouping queries four at a time leaves eight KV heads and reduces this to 131,072 bytes per token. At 4,096 tokens the two payloads are 2 GiB and 512 MiB. Chapter~\ref{ch:inference-serving} uses the second configuration to size a cache pool.
 
-Some newer architectures go beyond GQA with latent or compressed attention states, specialized cache layouts, or sparse attention patterns \cite{deepseek2024v3}. DeepSeek-V3's multi-head latent attention is a useful example: instead of storing ordinary per-head key and value tensors, the model compresses part of the attention state into low-rank latent variables and then reconstructs the quantities needed for attention. This is closer to changing the cache representation than merely reducing the number of KV heads. It also creates implementation details that must be reported: latent dimension, which components receive RoPE, whether latent states or reconstructed keys are cached, and which kernels support the layout.
+This fourfold reduction applies to the KV payload. It gives no fourfold guarantee for latency. The query projections, attention scores and feed-forward computations still have to run. A kernel that physically repeats the shared keys can even forfeit some of the bandwidth advantage.
 
-An MLA implementation should state exactly what is cached. Caching reconstructed multi-head keys and values gives up most of the memory gain; the intended serving path caches the compressed KV latent and the decoupled RoPE key, then reconstructs or absorbs the remaining projections when attention is computed. The RoPE split is not cosmetic: if the position-sensitive key component is left inside the low-rank reconstruction, every decode step may require recomputing rotated keys for the whole prefix. Matrix absorption, such as folding key-up or value-up projections into the query or output paths after training, is therefore part of the inference contract, not only an algebraic simplification.
+Recent architectures extend beyond grouped-query attention by introducing compressed latent attention states, specialized cache memory layouts, or sparse attention patterns~\cite{deepseek2024v3}. Multi-head latent attention in DeepSeek-V3 illustrates this direction clearly. Instead of storing full per-head key and value tensors, the layer projects part of the attention state into low-rank latent vectors and reconstructs the required attention inputs during computation. This design fundamentally changes the cached state representation rather than merely lowering the key-value head count. Consequently, technical specifications must report several critical implementation details. Authors should document the latent bottleneck dimension, identify which vector subspaces receive RoPE, state whether the runtime caches compressed latents or reconstructed keys, and specify which attention kernels support the resulting memory layout.
 
-These variants should be evaluated under the exact serving regime of interest. A method that improves peak throughput for long prompts may add overhead for short prompts; a cache compression that preserves average benchmark scores may fail on retrieval-heavy tasks requiring exact distant evidence. The comparison should therefore include cache bytes per active token, prefill/decode latency, long-context retrieval accuracy, and whether the implementation depends on custom attention kernels.
+Any multi-head latent attention implementation must specify the exact tensors stored in the inference cache. Caching explicitly reconstructed multi-head keys and values sacrifices most of the intended memory reduction. Instead, an efficient serving path caches only the compressed key-value latent vector alongside a small decoupled RoPE key vector, while reconstructing or algebraically absorbing the up-projection matrices during attention execution. Decoupling the RoPE subspace serves a strict computational purpose. Leaving the position-dependent key transformation entangled inside the low-rank latent vector prevents clean matrix absorption and can force each decode step to recompute rotated keys across the entire token prefix. Consequently, matrix absorption steps that fold key-up projections into the query path and value-up projections into the output path form an essential part of the serving contract rather than a mere algebraic rewrite.
 
-\section{Tokenizer and Vocabulary Contracts}
+Practitioners must evaluate these attention variants under the specific serving workload targeted for deployment. An attention design that raises peak throughput on long prompts can introduce projection overhead that slows down short-prompt requests. Similarly, a cache-compression scheme that preserves aggregate benchmark averages can degrade accuracy on retrieval-intensive tasks requiring exact token recall from distant context positions. Comprehensive comparisons should therefore report cache bytes per active token, separate prefill and decode latencies, long-context retrieval accuracy, and any reliance on custom hardware attention kernels.
+
+\section{Tokenizer and Vocabulary Compatibility}
 \index{vocabulary}\index{byte fallback}\index{chat template}
 \label{sec:llama-tokenizer-vocabulary-contracts}
 
-LLaMA-class checkpoints inherit the tokenizer-model coupling from Chapter~\ref{ch:tokens-corpora-training-signals}. The vocabulary determines embedding and output projection shapes, special-token ids, chat-template conventions, and token efficiency. Open model families often change tokenizer vocabularies across generations to improve multilingual and code coverage. Such changes are architectural from the checkpoint's point of view: the embedding table, output head, and all learned token statistics are tied to the tokenizer.
+LLaMA-class checkpoints inherit the tight coupling between tokenizer and model parameters established in Chapter~\ref{ch:tokens-corpora-training-signals}. The vocabulary specification fixes the input embedding and output projection matrix dimensions, assigns special-token identifiers, dictates chat-template formatting, and governs sequence compression efficiency. Developers of open-weight model families frequently revise tokenizer vocabularies between successive releases to improve multilingual text representation and source-code tokenization. From the perspective of a saved checkpoint, a vocabulary update constitutes an architectural change because the embedding matrix, the language-modeling output head, and all learned token co-occurrence statistics depend directly on that specific token mapping.
 
-Baichuan 2 makes the multilingual version of this contract concrete. It expands the vocabulary to 125,696 tokens, uses SentencePiece BPE without text normalization, splits numbers into individual digits, adds whitespace-only tokens for code, and relies on byte fallback for rare characters \cite{yang2023baichuan2}. These are not preprocessing trivia. Digit splitting changes arithmetic and numeric copy behavior; whitespace tokens affect code generation; byte fallback defines how rare names and mixed-script text survive tokenization; and a larger vocabulary changes embedding, output-head, and softmax costs.
+Baichuan 2 illustrates how this tokenizer contract operates in a multilingual setting. The model expands its vocabulary to 125,696 tokens and applies SentencePiece byte-pair encoding without prior text normalization. It also splits multi-digit numbers into individual digit tokens, introduces dedicated whitespace-only tokens for source code, and uses byte fallback to handle rare characters~\cite{yang2023baichuan2}. Each of these choices directly alters model behavior and compute cost rather than acting as minor preprocessing detail. Splitting digits shapes arithmetic reasoning and exact numeric copying, while dedicated whitespace tokens preserve indentation structure during code generation. Byte fallback determines whether rare proper nouns and mixed-script passages survive encoding without information loss. Finally, expanding the vocabulary increases the memory footprint and floating-point cost of the embedding lookup, the output projection head, and the vocabulary softmax.
 
-Vocabulary size is also a systems parameter. Embedding and output matrices scale as $Vd_{\mathrm{model}}$. During training, the final softmax over $V$ can be expensive; during inference, logits processors and sampling operate over $V$ each step. Implementations often pad vocabulary size to a multiple that improves matrix-kernel efficiency. Padding rows must not become ordinary sampled tokens.
+Vocabulary size affects system throughput through matrices scaling by $Vd_{\mathrm{model}}$. Large values of $V$ increase the computational cost of the final softmax per step $V$. Implementations pad the vocabulary to hardware-friendly multiples, but ensure that padding rows do not affect token selection.
 
-Checkpoint conversion is part of this contract. For example, a lightweight implementation may store Q, K, and V as one stacked projection for code simplicity, while a source checkpoint stores separate matrices or multiple model-parallel shards. Converting such weights requires concatenating or reordering tensors along the correct dimension, preserving the tokenizer file, and distinguishing true vocabulary size from padded vocabulary size. If the converted checkpoint can generate text but its parameter accounting, sampling mask, or tensor-parallel merge metadata is wrong, later fine-tuning and serving failures become hard to diagnose.
+Weight-format conversion forms another critical part of the checkpoint contract. For instance, a concise reference implementation may pack query, key, and value weights into one concatenated projection matrix to simplify forward-pass code, whereas the released checkpoint stores separate projection matrices or splits tensors across multiple model-parallel shards. Accurate conversion scripts must concatenate or permute weight rows along the exact head and interleaved rotary dimensions, bundle the matching tokenizer artifact, and distinguish the true vocabulary size from hardware-aligned padded vocabulary dimensions. A flawed conversion script can produce a checkpoint that still generates plausible text on simple prompts while corrupting parameter counts, invalid-token sampling masks, or tensor-parallel shard metadata. Those silent discrepancies later cause subtle failures during downstream fine-tuning and distributed serving that prove difficult to diagnose.
 
 \section{Long Context}
 \index{long-context model}\index{position extrapolation}\index{context window}
 \label{sec:llama-long-context}
 
-Long context has three separate meanings. The first is acceptance: the model can run a forward pass at length $T$. The second is retrieval: the model can identify relevant information somewhere in that context. The third is reasoning or synthesis: the model can combine distant evidence correctly. Many failures occur because a system demonstrates the first and claims the third.
+Long-context capability encompasses three distinct operational levels. The first level is sequence acceptance, meaning that the runtime executes a forward pass at sequence length $T$ without memory exhaustion or numerical overflow. The second level is information retrieval, meaning that the model locates relevant facts placed anywhere within that window. The third level is multi-hop synthesis, meaning that the model integrates scattered pieces of distant evidence to reason accurately. Many deployment failures arise when a benchmark report demonstrates sequence acceptance while claiming full synthesis capability.
 
-Training for long context increases attention cost, activation memory, data requirements, and evaluation burden. Continuing training at longer sequence lengths can adapt positional behavior, but it may also change short-context performance. Synthetic needle-in-a-haystack tests are useful sanity checks but incomplete. A model can find a unique key phrase and still fail when evidence is paraphrased, conflicting, tabular, or distributed across sections. Long-context evaluation should include retrieval, aggregation, contradiction handling, citation faithfulness, and latency/cost reporting.
+Extending context length during training raises attention compute cost, activation memory consumption, curated long-document data requirements, and benchmark evaluation expense. Continued pretraining or adaptation on longer sequences adjusts positional phase handling, yet this stage can also cause accuracy regressions on standard short-context tasks. Synthetic needle-in-a-haystack benchmarks serve as basic verification checks, although they remain insufficient as standalone evaluations. A model can successfully extract an isolated verbatim key phrase while failing when relevant evidence appears paraphrased, mutually conflicting, formatted inside tables, or distributed across distant document sections. Rigorous long-context evaluation suites should therefore measure multi-fact aggregation, contradiction resolution, citation faithfulness, and exact retrieval alongside end-to-end latency and serving cost.
 
-Serving long context is dominated by prefill and cache pressure. Prefill cost grows with the prompt length and full attention pattern; decode cost grows with cache length. Sliding-window attention, retrieval-augmented generation, summary memory, and cache eviction policies are alternatives to simply increasing $T_{\max}$. These alternatives change the task semantics and should be exposed in evaluation.
+Prefill compute latency and key-value cache memory pressure dominate long-context serving workloads. Prefill computation scales quadratically with prompt length under dense causal attention, whereas per-step decode latency scales linearly with the accumulated cache length. System designers often turn to sliding-window attention, retrieval-augmented generation, rolling summary buffers, or heuristic cache-eviction policies instead of raising the dense context limit $T_{\max}$ directly. Because each of these mechanisms alters which past tokens remain accessible to the model, they change the underlying task semantics and require explicit disclosure in evaluation reports.
 
 \section{Mixture-of-Experts Variants}
 \index{mixture of experts}\index{mixture of experts!sparse routing}\index{mixture of experts!router}\index{mixture of experts!expert parallelism}\index{sparse MoE}\index{router}\index{expert parallelism}
 \label{sec:llama-moe-variants}
 
-Mixture-of-experts (MoE) models replace some dense feed-forward computation with a set of expert networks and a router. For token hidden state $h_t$, a router produces scores over experts. A top-$k$ router selects a small subset $S_t$ and computes
+MoE models replace dense blocks with expert networks and routing modules. A top-$h_t$ router for input $k$ selects a subset $S_t$ as follows:
 \begin{equation}
   \mathrm{MoE}(h_t)
   = \sum_{e\in S_t} \alpha_{t,e} E_e(h_t),
 \end{equation}
-where $E_e$ is expert $e$ and $\alpha_{t,e}$ is a routing weight. The model can have many total parameters while activating only a fraction per token. This changes the meaning of model size: total parameters, active parameters, routing overhead, and communication cost must be reported separately.
+where $E_e$ denotes expert network $e$ and $\alpha_{t,e}$ denotes the scalar gating weight assigned to that expert for the current token. A mixture-of-experts layer can hold a large total parameter count while activating only a small subset of parameters for each processed token. This sparsity changes how practitioners characterize model scale, so technical reports must specify total parameter count, active parameters per token, router computation overhead, and cross-device communication cost as separate metrics.
 
-Sparse computation has failure modes that dense models do not. Routers can collapse onto a few experts, leaving others undertrained. Load-balancing losses can improve hardware utilization while interfering with specialization. Expert parallelism introduces all-to-all communication across devices. Capacity limits can drop or reroute tokens. Evaluation can hide these problems if it reports only aggregate accuracy rather than per-domain behavior, routing distribution, latency percentiles, and failure cases.
+Conditional sparse computation introduces training and serving failure modes that do not arise in dense transformers. Learned routers can collapse onto a small subset of experts, which leaves the remaining expert networks undertrained and wastes parameter capacity. Auxiliary load-balancing losses improve hardware utilization across accelerators, yet overly strong penalties can impede domain specialization among experts. Distributing experts via expert parallelism also introduces synchronous all-to-all communication collectives across devices, while fixed per-expert buffer capacities can drop excess tokens or reroute them to fallback paths. Benchmark summaries obscure these operational issues whenever authors report only aggregate task accuracy instead of disaggregated per-domain performance, expert routing histograms, tail latency percentiles, and token-drop failure cases.
 
-MoE models such as DeepSeek-V3 and Kimi K2-style systems show how sparse scaling can support strong open-weight performance claims, but the systems contract is more complex than a dense LLaMA-class model \cite{deepseek2024v3,kimi2025k2}. DeepSeek-style MoE designs also illustrate that routing policy is part of the architecture, not only a systems afterthought. Shared experts, routed experts, top-$k$ selection, sequence-level load balancing, expert-parallel placement, and auxiliary or bias-based balance mechanisms all change which tokens update which experts and which devices become bottlenecks.
+Large mixture-of-experts models such as DeepSeek-V3 and Kimi K2 architectures demonstrate that sparse parameter scaling supports competitive open-weight accuracy, although their deployment contract grows substantially more complex than that of a dense LLaMA-class model~\cite{deepseek2024v3,kimi2025k2}. DeepSeek-style mixture-of-experts designs further show that routing policy acts as a core architectural component rather than a secondary systems detail. Design choices including always-active shared experts, finely segmented routed experts, top-$k$ gating selection, sequence-level load balancing, expert-parallel device placement, and auxiliary-loss or dynamic-bias balancing rules directly determine which tokens update specific experts during training and which hardware links become serving bottlenecks.
 
-A publishable comparison should specify active parameters, total parameters, context length, data mixture where known, post-training recipe, inference budget, and serving hardware. For sparse models it should additionally report number of experts, selected experts per token, shared-expert capacity, routing distribution, load-balance objective or bias update rule, token dropping or rerouting policy, and all-to-all communication cost. Without these details, a model-size number can hide both the real compute used per token and the real reason a sparse model is fast or slow.
+For a sparse model, report total and active parameters, the number of shared and selected experts, the distribution of tokens per expert and the device layout. A skewed distribution can leave most workers waiting for a single expert. To compare two such systems, replay the same lengths and batch sizes and separate routing time from the time spent inside experts.
 
 \section{Beyond the LLaMA-Class Decoder}
 \index{hybrid architecture}\index{attention alternative}
 \label{sec:beyond-llama-class-decoder}
 
-Decoder-only \transformers remain the reference architecture for most deployed \llms, but they are not the only plausible sequence backbone.\index{state-space model}\index{Mamba}\index{RetNet} Retentive networks, selective state-space models, and hybrid memory architectures try to change the long-context cost model by replacing all-pairs attention with recurrent or chunkwise state updates \cite{sun2023retnet,gu2023mamba,dao2024mamba2,behrouz2025titans}. The attraction is clear: if a model can summarize the prefix into a compact recurrent state, decoding no longer needs a KV cache that grows linearly with every past token in every layer.
+Decoder-only Transformers remain the reference architecture for most deployed large language models, yet other sequence backbones offer viable alternatives. Retentive networks, selective state-space models, and hybrid memory architectures alter the long-context cost model by replacing all-pairs attention with recurrent or chunkwise state updates~\cite{sun2023retnet,gu2023mamba,dao2024mamba2,behrouz2025titans}. The computational motivation for these designs is straightforward. When a model summarizes the input prefix into a compact recurrent state, autoregressive decoding eliminates the need for a KV cache that grows linearly with every past token in every layer.\index{state-space model}\index{Mamba}\index{RetNet}
 
-These architectures should be compared by contract, not by slogan. Attention exposes direct content-addressed access to previous token representations; recurrent or state-space layers compress history into a state whose update rule determines what can be remembered, forgotten, or retrieved. Mamba-style selective state spaces make the dynamics input-dependent, improving content selectivity relative to older SSMs \cite{gu2023mamba}. Mamba-2 and related state-space duality work further connect attention-like computation and structured recurrent algorithms \cite{dao2024mamba2}. RetNet proposes parallel training with recurrent inference, while memory-augmented designs such as Titans make test-time memory a learned component rather than a fixed KV table \cite{sun2023retnet,behrouz2025titans}.
+Researchers should evaluate these architectures according to their formal computational properties and memory interfaces instead of informal summaries. Attention layers provide direct content-addressed access to previous token representations. Recurrent and state-space layers instead compress history into a state whose update rule determines which information the layer retains, forgets, or retrieves. Mamba-style selective state spaces make these state dynamics input-dependent, which improves content selectivity relative to older SSMs~\cite{gu2023mamba}. Mamba-2 and related work on state-space duality further connect attention-like computation with structured recurrent algorithms~\cite{dao2024mamba2}. RetNet pairs parallel training with recurrent inference, while memory-augmented designs such as Titans replace a fixed KV table with a learned test-time memory component~\cite{sun2023retnet,behrouz2025titans}.
 
-For a book about \llms, the practical conclusion is conservative. These models are essential frontier material for long-context and streaming systems, but a replacement claim needs evidence at comparable data scale, tokenizer, training budget, context distribution, and serving workload. Many promising sequence models win on asymptotic or medium-scale efficiency but must still prove broad instruction following, retrieval fidelity, tool use, and post-training compatibility at frontier scale.
+In a rigorous study of large language models, current evidence supports a conservative practical conclusion. These alternative architectures are important candidates for long-context and streaming systems, yet any claim that they can replace the Transformer requires evidence under a comparable data scale, tokenizer, training budget, context distribution, and serving workload. Many alternative sequence models achieve superior asymptotic complexity or medium-scale efficiency. However, they must still demonstrate broad instruction following, retrieval fidelity, tool use, and post-training compatibility at frontier scale.
 
 \section{Evaluation Cautions}
 \index{long-context evaluation}\index{architecture benchmark}
 \label{sec:llama-evaluation-cautions}
 
-Architecture claims should be tested under matched training and serving budgets. Replacing LayerNorm with RMSNorm, GELU with SwiGLU, MHA with GQA, or absolute positions with RoPE changes parameter count, activation memory, cache memory, and often the optimal learning rate. A fair ablation controls for tokens, compute, data order, tokenizer, optimizer, and evaluation prompts as much as possible.
+Architecture claims require fair ablation studies using identical training and serving budgets. Changes like swapping LayerNorm for RMSNorm or MHA for GQA significantly alter parameter counts and memory usage. Control for tokens, compute, data order, and evaluation prompts to isolate the impact of the architectural modification.
 
-Open model reports are valuable primary sources, but they are not interchangeable with independent replication. They often combine architecture changes with data improvements, post-training changes, filtering, safety tuning, and benchmark-specific evaluation choices. When a report attributes gains to an architecture, ask whether the evidence isolates that factor. When a deployment chooses a LLaMA-class model, evaluate the actual checkpoint and decoding path rather than relying on the family name.
+Open model technical reports serve as useful primary sources, yet they cannot substitute for independent experimental replication. Such reports frequently combine architectural modifications with data improvements, post-training updates, corpus filtering, safety tuning, and benchmark-specific evaluation choices. Consequently, when a report attributes performance gains to an architectural change, readers should verify whether controlled evidence isolates that specific factor. Similarly, engineers selecting a LLaMA-class model for deployment should evaluate the actual checkpoint and the exact decoding path instead of relying on the model family name.
 
 \section{Architectural Accounting}
 \index{parameter count}\index{FLOP accounting}\index{active parameter}
 \label{sec:llama-architectural-accounting}
 
-For a dense decoder with $L$ layers, hidden width $d$, attention heads $H_q$, KV heads $H_{\mathrm{kv}}$, head dimension $d_h$, and SwiGLU width $m$, a rough per-layer parameter count is
+For a dense decoder with $L$ layers, width $d$, heads $H_q$, KV heads $H_{\mathrm{kv}}$, head dimension $d_h$, and SwiGLU width $m$, layer parameters approximate:
 \begin{equation}
   P_{\mathrm{layer}}
   \approx
   d(H_q d_h) + 2d(H_{\mathrm{kv}}d_h) + d(H_q d_h)
   + 3dm,
 \end{equation}
-where the first four terms correspond to $W_Q$, $W_K$, $W_V$, and $W_O$, and the last term is the gated feed-forward network. This approximation ignores embeddings, norms, biases, and rounding, but it teaches the key lesson: GQA primarily reduces KV projections and serving cache, whereas the FFN often dominates dense parameters. In an MoE layer, $3dm$ should be replaced by the sum over experts for total parameters and by top-$k$ experts for active parameters. A publishable architecture section should always state which quantity it is reporting.
+The first and third terms count query and output projections. The second counts the key and value projections, and the last counts the three gated feed-forward matrices. Biases, normalization parameters and the embedding table lie outside this expression. In a sparse layer, sum the sizes of all expert matrices for storage. For work on a particular token, sum only the selected experts and any shared experts. Include routing and communication separately when predicting runtime.
 
 \section{Key Terms}
 \label{sec:chapter-five-key-terms}
 
 \begin{description}[Grouped-query attention]
-\item[Activated parameters] Parameters used for a particular token or forward pass, especially in sparse MoE models.
-\item[Grouped-query attention] Attention in which multiple query heads share each key-value head.
-\item[KV-cache memory] Memory required to store past keys and values for autoregressive decoding.
-\item[Latent attention] An attention design that caches or computes through compressed latent states rather than ordinary full key/value tensors.
-\item[Load balancing] Router-side mechanisms that prevent a few MoE experts from receiving too many tokens while other experts remain underused.
-\item[RoPE] Rotary position embeddings, which rotate query and key dimensions by position-dependent angles.
-\item[RMSNorm] Normalization that rescales activations by their root mean square.
-\item[SwiGLU] A gated feed-forward layer using a SiLU gate and elementwise multiplication.
-\item[YaRN] A RoPE extension method that preserves high-frequency short-context behavior while interpolating lower-frequency dimensions for longer contexts.
+\item[Activated parameters] Parameters involved in a specific forward pass for a given token, particularly in MoE models.
+\item[Grouped-query attention] Attention architecture where multiple query heads share a single key-value head for cache efficiency.
+\item[KV-cache memory] Storage used to retain intermediate key and value states to speed up autoregressive sequence generation.
+\item[Latent attention] Attention computed through lower-rank compressed latent states instead of traditional full-rank key and value tensors.
+\item[Load balancing] Mechanism preventing expert overload by ensuring roughly uniform token distribution across an MoE network.
+\item[RoPE] Rotary position embedding technique that applies rotation to query and key dimension pairs by position.
+\item[RMSNorm] Normalization method calculating activation scales via the root mean square of the hidden vector.
+\item[SwiGLU] Gated feed-forward network using a SiLU activation gate for elementwise modulation of candidate feature values.
+\item[YaRN] RoPE scaling method that preserves short-range positional accuracy while interpolating long-range frequencies for longer context windows.
 \end{description}
 
 \section{Exercises}
 \label{sec:chapter-five-exercises}
 
 \begin{enumerate}
-\item Modify a GPT-style block on paper into a LLaMA-style block. List every changed component: normalization, bias terms, position handling, MLP activation, and attention cache assumptions.
-\item For $d=4096$, compare the approximate MLP parameter counts for a GELU MLP with hidden width $4d$ and a SwiGLU MLP with hidden width $(8/3)d$ rounded up to the nearest multiple of 256.
-\item Derive the relative-position property of RoPE by multiplying the transpose of $R_m$ by $R_n$ for a two-dimensional coordinate pair.
-\item Compare position interpolation, NTK-aware RoPE scaling, and YaRN for a model extended from 32k to 128k context. Which parts of the report would show whether short-context behavior was preserved?
-\item Compute KV-cache memory for MHA, MQA, and GQA with $L=32$, $B=16$, $T=8192$, $H_q=32$, $H_{\mathrm{kv}}\in\{32,8,1\}$, $d_h=128$, and bfloat16 elements.
-\item Design an ablation plan to test whether GQA changes downstream quality independently of total parameter count and training tokens.
-\item For an MoE layer with 64 experts, top-2 routing, and capacity limits, name three metrics besides benchmark accuracy that should be reported to make the architecture claim credible.
-\item Read a DeepSeek-V3-style architecture report and separate architecture claims from systems claims. Which statements depend on MLA, MoE routing, FP8 training, custom kernels, or expert-parallel communication?
+\item Rewrite a standard GPT Transformer block as a LLaMA-class block. Enumerate every required modification, addressing normalization routines, the presence of bias terms, position encoding methods, MLP activation functions, and the storage assumptions for attention caches.
+\item For $d=4096$, determine the approximate MLP parameter difference between a GELU MLP with hidden width $4d$ and a SwiGLU MLP with width $(8/3)d$ rounded to the nearest multiple of 256.
+\item Calculate the relative-position property of RoPE. Multiply the transpose of rotation matrix $R_m$ by matrix $R_n$ for a two-dimensional coordinate pair and show that the result depends only on the difference.
+\item Analyze the differences between position interpolation, NTK-aware RoPE scaling, and YaRN when extending a model from 32k to 128k context. Describe the specific tests required to confirm preservation of short-context performance.
+\item\label{ex:guided-05} Consider 32 layers, 16 sequences of 8,192 tokens, 32 query heads and head width 128. Calculate the BF16 KV payload in GiB for 32, eight and one KV head. Exclude weights and unused slots.~\hyperref[sol:guided-05]{\textcolor{Sea}{\textit{Solution}}}.
+\item Formulate a systematic ablation plan to determine whether grouped-query attention offers benefits that are independent of total parameter count and the number of training tokens used for the model development.
+\item Identify three metrics, excluding aggregate benchmark scores, that are necessary to report for an MoE layer containing 64 experts and top-2 routing to demonstrate the credibility of the architectural efficiency claims made.
+\item Examine a DeepSeek-V3 architecture report and categorize its claims into architectural or system-level categories. Identify which specific features rely on latent attention, MoE routing, FP8 training, custom kernels, or expert-parallel communication.
 \end{enumerate}

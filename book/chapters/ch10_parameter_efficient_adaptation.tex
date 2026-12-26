@@ -1,17 +1,17 @@
 \chapter{Parameter-Efficient Adaptation}
 \label{ch:parameter-efficient-adaptation}
 
-\abstract{This chapter studies parameter-efficient adaptation as a tradeoff between expressivity, memory, storage, and operational control. It covers adapters, prefix tuning, prompt tuning, LoRA, QLoRA, target-module selection, rank choice, quantization, adapter composition, domain adaptation tradeoffs, and evaluation of adapted models against base-model regressions.}
+\abstract{A small adapter file tells us how many learned values must travel with a task. It says much less about the peak memory of the training run or the latency of the deployed system. We derive the update made by a pair of low-rank factors, calculate its exact parameter count, and examine the first backward pass. We then trace what changes when the frozen matrix is quantized, when two adapters share a base and when an update is merged for inference.}
 
-\paragraph{Chapter contract.} The reader should leave this chapter able to choose an adaptation method for a constrained deployment, justify rank and target-module choices, distinguish memory savings from latency or governance savings, and design evaluations that reveal when a small adapter has changed high-risk behavior.
+\paragraph{Learning objectives.} By the end of this chapter, you should be able to count the trainable entries of a low-rank update, derive its first gradients, distinguish storage precision from compute precision, and compare merged and unmerged adapters on the same input.
 
 \section{What Is Being Made Efficient?}
 \index{parameter-efficient adaptation}\index{parameter-efficient adaptation!full fine-tuning}\index{full fine-tuning}\index{adapter}\index{parameter-efficient adaptation!adapter}
 \label{sec:peft-efficiency-target}
 
-Full fine-tuning updates every parameter of a pretrained model. This is expressive, but it is expensive in three different ways. Training must store gradients and optimizer states for the full model; deployment may need a separate full checkpoint per task; and the adapted model may drift away from general capabilities learned during pretraining. Parameter-efficient fine-tuning, or PEFT, restricts the trainable variables while leaving most pretrained weights frozen.
+A laboratory wants to support twelve writing conventions with one decoder. Keeping twelve full checkpoints would duplicate most of the storage. Keeping twelve small updates instead raises two questions. Can the restricted updates express the distinctions the writers care about? How much work will the service perform when requests for different conventions arrive in the same batch?
 
-Let $\theta_0$ be the frozen base model and $\phi$ be the trainable adaptation parameters. PEFT solves
+Let $\theta_0$ represent the frozen base model and $\phi$ denote the trainable adaptation parameters. The method solves
 \begin{equation}
   \begin{aligned}
   \mathrm{NLL}_{\mathcal{D}}(\theta_0,\phi)
@@ -23,15 +23,15 @@ Let $\theta_0$ be the frozen base model and $\phi$ be the trainable adaptation p
   \end{aligned}
   \label{eq:peft-objective}
 \end{equation}
-The inequality is the source of the savings, but it is also the source of the limitation. A PEFT method can only express changes reachable through the adapter subspace, prompt vectors, scaling vectors, or low-rank matrices it introduces. A small adapter may be enough to teach a format or a narrow domain. It may be insufficient to repair a weak tokenizer, add broad factual knowledge, or reverse a harmful pretraining bias.
+The inequality compares the numbers of trainable and frozen parameters. It leaves open which changes in the output distribution are reachable. A learned prefix changes the context seen by attention. A low-rank correction changes a linear map. Equal parameter counts do not make these two interventions equivalent.
 
-Efficiency therefore has to be specified. Training memory depends on which parameters require gradients and optimizer states. Checkpoint storage depends on whether the base model is shared and only adapters are saved. Serving latency depends on whether the adapter adds extra computation, extra sequence length, or unmerged matrix products. Operational complexity depends on how many adapters must be versioned, loaded, combined, audited, and rolled back.
+Efficiency requires precise definitions. Memory consumption during training depends on which parameters necessitate gradients and optimizer states. Storage requirements for checkpoints depend on whether the base model remains shared while only small updates are saved. Serving latency depends on whether the adaptation introduces additional arithmetic operations or increases sequence length. Operational complexity depends on the processes for versioning, loading, combining, auditing, and reverting multiple adapters.
 
 \section{Adapter and Prompt Families}
 \index{prefix tuning}\index{prompt tuning}\index{adapter!module}\index{adapter module}\index{soft prompt}\index{prompt tuning!soft prompt}
 \label{sec:adapter-prompt-families}
 
-The original adapter idea inserts small trainable modules inside each \transformer block while freezing the pretrained weights \cite{houlsby2019parameter}. A common bottleneck adapter maps a hidden vector $h\in\mathbb{R}^{d}$ down to a smaller dimension $b$, applies a nonlinearity, maps back to $d$, and adds the result residually:
+The original adapter architecture inserts small modules within each Transformer block while keeping the pretrained weights~\cite{houlsby2019parameter} frozen. A standard bottleneck adapter projects a hidden vector $h\in\mathbb{R}^{d}$ to a lower dimension $b$, applies a nonlinearity, projects back to dimension $d$, and adds the result to the residual stream:
 \begin{equation}
   \mathrm{Adapter}(h) = h + W_{\mathrm{up}}\,
   \sigma(W_{\mathrm{down}} h),
@@ -40,32 +40,36 @@ The original adapter idea inserts small trainable modules inside each \transform
   W_{\mathrm{up}}\in\mathbb{R}^{d\times b}.
   \label{eq:adapter-block}
 \end{equation}
-When $b\ll d$, the adapter contributes far fewer parameters than the surrounding attention and feed-forward layers. The price is that every forward pass must execute extra projections unless the architecture provides a way to fold them into nearby operations, which is not generally true because of the nonlinearity.
+When $b\ll d$, the adapter adds fewer parameters than the surrounding attention and feed-forward layers. However, each forward pass must compute these additional projections. Because of the nonlinearity, these operations rarely fold into surrounding computations, preventing straightforward architectural optimization.
 
-Prefix tuning moves the trainable parameters from the residual stream into attention inputs. It learns continuous prefix vectors that act like task-specific key and value states available to the model at each layer \cite{li2021prefixtuning}. The base model stays frozen, and generated tokens can attend to the learned prefix as if it were additional context. Prompt tuning is even simpler: it learns a small sequence of continuous input embeddings while leaving the model unchanged \cite{lester2021power}. Prompt tuning is cheap to store and easy to swap, but it consumes effective context length and may be less expressive at smaller model scales.
+Prefix tuning integrates trainable parameters into the attention mechanism instead of the residual stream. It learns continuous prefix vectors that function as task-specific key and value states at each layer~\cite{li2021prefixtuning}. The base model remains static, and tokens attend to these prefixes as additional context. Prompt tuning simplifies this further by learning a sequence of continuous input embeddings without modifying the model weights~\cite{lester2021power}. While prompt tuning facilitates storage and swapping, it consumes effective context length and may struggle with limited model scale.
 
-LLaMA-Adapter is a useful hybrid between prompt methods and adapter methods. It keeps the LLaMA weights frozen, injects learnable adaptation prompts into higher transformer layers, and uses zero-initialized attention gates so undertrained prompts have little effect at the beginning of fine-tuning \cite{zhang2023llamaadapter}. This design turns stability into an explicit mechanism: the model starts close to the frozen base and gradually admits instruction cues as the gates learn. A report for such methods should state which layers receive prompts, prompt length, gate initialization, trainable parameter count, and whether visual or other non-text tokens are added to the prompt path.
+LLaMA-Adapter hybridizes prompt and adapter strategies. It leaves the LLaMA weights frozen and injects learnable prompts into upper transformer layers. It employs zero-initialized attention gates so that poorly trained prompts minimally influence initial performance~\cite{zhang2023llamaadapter}. This design promotes stability by ensuring the model maintains proximity to the base initialization until instruction cues emerge. A report for these methods should specify the prompted layers, prompt length, initialization parameters, count of trainable parameters, and whether the path includes visual or auxiliary tokens.
 
-Adapter names are not enough to define the trainable state. LLaMA-Adapter v2-style implementations may also make RMSNorm parameters and per-linear scale or bias vectors trainable, in addition to prompt embeddings and gates. A checkpoint described as ``adapter-only'' should therefore list the saved parameter substrings or module classes, not just the method family name.
+Labels for adaptation methods do not fully define the trainable state. Implementations may also tune RMSNorm parameters or per-linear scale vectors alongside prompt embeddings. A checkpoint described solely by a method name remains ambiguous. Any technical description must specify the saved parameter subsets or module types to be truly informative.
 
-Other PEFT methods use multiplicative gates or sparse updates. IA$^3$, for example, learns vectors that rescale internal activations and can be highly parameter-efficient in few-shot settings \cite{liu2022fewshot}. The common principle is that the base model supplies a rich representation space and the adapter supplies a low-dimensional control signal.
+Other methods employ multiplicative gates or sparse updates. IA$^3$, for instance, learns vectors that rescale internal activations and maintains efficiency in few-shot scenarios~\cite{liu2022fewshot}. These approaches share the principle that the base model provides a dense representation space while the adapter introduces a low-dimensional control signal.
 
-Table~\ref{tab:peft-families} compares the main PEFT families by trainable object and deployment cost.
+Table~\ref{tab:peft-families} compares common PEFT families based on their trainable components and deployment requirements.
 
-\begin{table}[t]
-\caption{Main families of parameter-efficient adaptation methods.}
-\label{tab:peft-families}
-\small
-\begin{tabular}{@{}p{2.4cm}p{3.7cm}p{4.9cm}@{}}
+\begin{table}[htbp]
+\caption{Parameter-efficient methods differ in where their trainable state enters the computation.}\label{tab:peft-families}
+\TableSetup{4}
+\begin{tabular}{@{}L{.23}L{.36}L{.41}@{}}
 \toprule
-Method & Trainable Object & Main Deployment Cost \\
+\TableHead{Method} & \TableHead{Trainable component} & \TableHead{Serving consequence} \\
 \midrule
-Adapters & Bottleneck modules inside blocks & Extra projections and adapter routing \\
-Prefix tuning & Per-layer continuous key/value prefixes & More attention states and prefix management \\
-Prompt tuning & Input-level soft prompt embeddings & Consumes context budget; task-specific prompt loading \\
-IA$^3$-style scaling & Learned activation scaling vectors & Small extra elementwise operations \\
-LoRA & Low-rank additive updates to selected matrices & Extra low-rank matmuls unless merged \\
-QLoRA & LoRA on a quantized frozen base & Quantization kernels and possible merge constraints \\
+\RowKey{Bottleneck} & Down and up projections with a nonlinearity & Extra operations at each insertion point \\
+\addlinespace[2pt]
+\RowKey{Prefix} & Per-layer prefix keys and values or their generator & Additional state read by attention \\
+\addlinespace[2pt]
+\RowKey{Soft prompt} & Input embedding vectors & Prompt positions consume context. \\
+\addlinespace[2pt]
+\RowKey{IA$^3$} & Channel-wise scale vectors & Some scales can be folded into adjacent maps. \\
+\addlinespace[2pt]
+\RowKey{LoRA} & A pair of low-rank factors & Merge once or apply both maps per request. \\
+\addlinespace[2pt]
+\RowKey{QLoRA} & Low-rank factors over a quantized base & Test the exported precision and any requantization. \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -74,141 +78,141 @@ QLoRA & LoRA on a quantized frozen base & Quantization kernels and possible merg
 \index{LoRA}\index{LoRA!rank}\index{LoRA!target module}\index{low-rank adaptation}\index{rank}\index{target module}
 \label{sec:lora-mechanics}
 
-Low-Rank Adaptation, or LoRA, is the most widely used PEFT method for decoder \llms because it fits the linear algebra of \transformer blocks \cite{hu2021lora}. For a frozen weight matrix $W_0\in\mathbb{R}^{d_{\mathrm{out}}\times d_{\mathrm{in}}}$, LoRA learns a low-rank update
+Low-Rank Adaptation, or LoRA, is the most common method for decoder-only models because it aligns with the matrix operations of Transformer blocks~\cite{hu2021lora}. Given a frozen weight matrix $W_0\in\mathbb{R}^{d_{\mathrm{out}}\times d_{\mathrm{in}}}$, LoRA introduces a low-rank update:
 \begin{equation}
   W' = W_0 + \Delta W,
   \qquad
   \Delta W = \frac{\alpha}{r} B A,
   \label{eq:lora-update}
 \end{equation}
-where $A\in\mathbb{R}^{r\times d_{\mathrm{in}}}$, $B\in\mathbb{R}^{d_{\mathrm{out}}\times r}$, rank $r$ is small, and $\alpha$ is a scaling hyperparameter. The trainable parameter count for this matrix is
+Where $A\in\mathbb{R}^{r\times d_{\mathrm{in}}}$, $B\in\mathbb{R}^{d_{\mathrm{out}}\times r}$, rank $r$ is small, and $\alpha$ acts as a scaling constant. The trainable parameter count for this update is
 \begin{equation}
   |\phi_W| = r(d_{\mathrm{in}} + d_{\mathrm{out}}),
   \label{eq:lora-param-count}
 \end{equation}
-instead of $d_{\mathrm{in}}d_{\mathrm{out}}$. For square matrices with width $d$, the fraction is approximately $2r/d$.
+for the two factors, compared with $d_{\mathrm{in}}d_{\mathrm{out}}$ entries in the original matrix. A square projection of width $d$ gives the exact fraction $2r/d$ when both factors are trained and there are no other trainable parameters. Biases, saved heads and embeddings require separate accounting.
 
-The initialization is part of the method. A typical implementation initializes one low-rank factor randomly and the other to zero so that $\Delta W=0$ at the start of training. The initial model is exactly the base model, and adaptation begins as a learned residual update. LoRA dropout can be applied on the adapter path, and the base weight remains frozen.
+The small projection in Figure~\ref{fig:lora-factors} is a counterexample to the idea that every low-rank parameterization saves space. At rank two, the factors have 20 entries, four fewer than a dense update. At rank three they have 30 entries, six more. Savings require $r<d_{\mathrm{in}}d_{\mathrm{out}}/(d_{\mathrm{in}}+d_{\mathrm{out}})$.
 
-Modern PEFT libraries make this contract more detailed than the phrase rank plus target modules. A reproducible \texttt{LoraConfig} should record initialization, scaling rule, saved non-adapter modules, layer/rank/alpha patterns, token-specific training, and whether the adapter targets modules or raw parameters~\cite{huggingface2026peftlora}. Data-driven or decomposition-based initializers such as EVA, PiSSA, CorDA, OLoRA, and LoftQ change the starting point, while rsLoRA changes the scaling from $\alpha/r$ to $\alpha/\sqrt{r}$. The DoRA variant adds a learned magnitude path on top of the LoRA direction and can improve low-rank quality, but it also changes inference overhead and merge policy. Activated LoRA applies the adapter only after an invocation token sequence, which can reuse the base-model KV cache before that boundary but cannot be merged like an ordinary adapter. These options are useful, but they also expand the run card: one must state the invocation tokens, initialization dataset, mergeability, runtime-only configuration, and whether MoE expert tensors are reached through \texttt{target\_parameters}.
-
-The common SVD explanation is useful but limited. If a full fine-tuning update or a gradient snapshot has rapidly decaying singular values, then a low-rank adapter can capture many of the dominant update directions with far fewer parameters. That observation does not prove that every useful adaptation is low-rank, nor that the LoRA update learned under frozen weights matches the top singular vectors of a hypothetical full update. It is a modeling hypothesis that should be tested by varying rank, target modules, and data scale, then comparing task gains and regression losses.
-
-Figure~\ref{fig:lora-low-rank-path} shows how the frozen path and low-rank residual path combine at inference time.
-
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
-\begin{tikzpicture}[node distance=1.0cm and 1.1cm]
-\node[llmblock, text width=0.19\textwidth] (input) {hidden state\\$h$};
-\node[llmblock, right=of input, text width=0.21\textwidth] (base) {frozen path\\$W_0 h$};
-\node[llmblock, below=of base, text width=0.21\textwidth] (lora) {low-rank path\\$\frac{\alpha}{r}BAh$};
-\node[llmblock, right=1.35cm of base, text width=0.22\textwidth] (sum) {adapted output\\$(W_0+\Delta W)h$};
-\node[llmnote, right=1.0cm of lora, text width=0.22\textwidth] (ops) {Unmerged serving keeps adapter ids dynamic; merged serving restores dense inference but creates a new checkpoint artifact.};
-\draw[llmarrow] (input) -- (base);
-\draw[llmarrow] (input.south east) |- (lora.west);
-\draw[llmarrow] (base) -- (sum);
-\draw[llmarrow] (lora.east) -- ++(0.35cm,0) |- (sum.south);
-\draw[llmdash] (lora.south east) -- (ops.south west);
-\end{tikzpicture}
-\Description{Diagram showing a hidden state split into a frozen base linear path and a low-rank LoRA residual path, then recombined into an adapted output with notes about merged and unmerged serving.}
-\caption{LoRA adds a trainable low-rank residual to selected frozen matrices. The same learned update has different operational consequences depending on whether it is kept as an adapter or merged into the base weight.}
-\label{fig:lora-low-rank-path}
+\FigFactors
+\Description{A six by four matrix has twenty-four entries. A six by two factor and a two by four factor have twelve and eight entries.}
+\caption{A six-by-four update written as two factors, with unit scaling. Each square represents one scalar parameter. The base projection is omitted from both counts.}\label{fig:lora-factors}
 \end{figure}
 
-LoRA can target different matrices. Attention projections are common: query, key, value, and output projections each control different aspects of attention behavior. Many instruction-tuning recipes target query and value projections only for lower cost; stronger adaptation often also targets key, output, and feed-forward projections. There is no universal best target set. Code tasks, multilingual adaptation, and structured generation may benefit from broader targets; a small style adapter may not.
+A common initialization draws $A$ at random and sets $B$ to zero. The product vanishes, so the forward pass initially agrees with the base projection. There is a less obvious consequence for the first backward pass. Write $s=\alpha/r$ and let $g$ be the upstream gradient for one output column vector. Then the data gradients are $s g{(Ax)}^\top$ for $B$ and $s B^\top g x^\top$ for $A$. At initialization the second is zero. The first can be nonzero. Initializing both factors to zero would block both data gradients.
 
-Implementation layout can change what a target module means. In lightweight LLaMA code, query, key, and value may be stored as one fused \texttt{c\_attn} projection. A Q/V-only LoRA adapter over that fused matrix must train low-rank factors only for the enabled slices, zero-pad the disabled key slice when forming $\Delta W$, and apply the same mask during merge and unmerge. The run card should record the fused or split QKV layout, enabled slices, scaling, dropout, bias policy, and merge state; otherwise an adapter checkpoint can silently attach to the wrong columns even when tensor shapes load.
+To reproduce this behavior, specify the target layers, rank, scaling and initialization in the adapter configuration. A \texttt{LoraConfig} can also select parameters outside the low-rank path for training or saving~\cite{huggingface2026peftlora}. Inspect the trainable parameter names and compare a forward pass before and after attaching the adapter. An initialization based on a decomposition of the base matrix may distribute weights differently between the two paths.
 
-Embedding tables and the language-model head are also linear maps, so they can be adapted, but they deserve extra caution. Updating embeddings may help when new special tokens, domain vocabulary, or multilingual token usage must be learned. Updating the output head can change lexical probabilities directly. If input embeddings and the output head are tied, adapting one side can implicitly affect the other. A PEFT report should therefore state whether embeddings or the LM head were targeted, whether weights were tied, and whether the adapter was mergeable without changing tokenizer compatibility.
+A truncated singular value decomposition finds a best rank-constrained approximation to a known matrix under a particular norm. LoRA learns its factors directly from the task loss without first computing a full update. A rapidly decaying singular spectrum of the base weights alone therefore tells us little about the rank needed for a new task.
 
-Chinese LLaMA-style adaptation is a useful counterexample to the idea that LoRA always means ``freeze everything except two attention matrices.'' In that setting, LoRA handled broad attention and MLP updates, while the newly resized embeddings and LM head remained trainable so the added Chinese vocabulary could become useful \cite{cui2023efficient}. The design separates three questions: which base weights are frozen, which low-rank paths are trainable, and which vocabulary-dependent dense matrices must still move. A report should answer all three, especially when a later instruction adapter is expected to sit on top of the language-adapted base.
+Figure~\ref{fig:lora-low-rank-path} uses column vectors. The lower path maps the input to $r$ coordinates and expands it back to the output width. A library using row vectors applies the transposed factors in reverse order. A small nonsquare test catches a transposition error that a square benchmark can hide.
 
-Merging is a practical advantage. At inference time one can compute $W_{\mathrm{merged}}=W_0+(\alpha/r)BA$ and serve the model as an ordinary dense model, provided the precision and deployment policy allow the merge. This removes adapter matmul overhead. Keeping adapters unmerged allows dynamic swapping, multi-tenant serving, and combining adapters, but it requires runtime adapter management. Multiple adapters can be added as sums of low-rank updates only when their target matrices, scaling, and licensing constraints are compatible; empirical interference still has to be tested.
+\begin{figure}[htbp]
+\centering
+\FigLoRA
+\Description{The input branches into a frozen projection and two trainable factors A and B. The scaled low-rank output is added to the frozen result.}
+\caption{The low-rank path first reduces the input to $r$ coordinates and then returns it to the output width. Only the two lower matrices are trained in this example.}\label{fig:lora-low-rank-path}
+\end{figure}
+
+LoRA can adapt various matrices within the architecture. Attention projections like query, key, value, and output each influence different aspects of attention. Many recipes target only query and value projections to minimize cost. More robust adaptation may incorporate feed-forward or output layers. Selection depends on the task. Structured generation or multilingual tasks often demand broader targeting than simple style adaptation.
+
+A fused query-key-value projection may be one tensor even though the architecture diagram shows three matrices. Targeting its name may train one low-rank subspace shared across all output slices. Targeting separate query and value projections can create two independent subspaces. Inspect the actual factor shapes. A run labeled ``rank eight'' is ambiguous without the list of affected matrices.
+
+Token embedding tables and the language-model output head also operate as linear transformations, making them valid targets for low-rank or full adaptation, though modifying them requires strict oversight. Updating input embeddings assists adaptation when the model must acquire new special tokens, specialized domain vocabulary, or shifted multilingual token distributions. Updating the output projection head directly alters next-token lexical probabilities across the vocabulary. When an architecture ties the input embedding matrix to the output head weights, adapting either module implicitly modifies the other representation space. A complete PEFT report must therefore state whether the configuration targeted the input embeddings or the language-model head, whether those weight matrices remained tied, and whether the resulting adapter can merge into the base checkpoint without breaking tokenizer compatibility.
+
+Chinese LLaMA adaptation demonstrates that LoRA need not be limited to two attention matrices. In that application, LoRA addressed attention and MLP updates while simultaneously training resized embeddings and the LM head to support new vocabulary~\cite{cui2023efficient}. The design requires separating decisions about which weights stay frozen, which paths are trainable, and which dense matrices move. Clear documentation of these three choices is necessary when multiple adapters might be applied sequentially.
+
+With dropout disabled and in exact arithmetic, the two paths can be replaced by $W_{\mathrm{merged}}=W_0+(\alpha/r)BA$. Test this identity on a fixed input in evaluation mode before exporting the merged weights. Finite-precision rounding changes the result slightly. Adding the update to an already merged base a second time changes it systematically. Store the base revision with the factors.
 
 \section{QLoRA and Quantized Training}
 \index{QLoRA}\index{QLoRA!NF4}\index{QLoRA!double quantization}\index{quantization}\index{NF4}\index{double quantization}
 \label{sec:qlora-quantized-training}
 
-LoRA reduces trainable parameters but does not by itself remove the memory needed to store the frozen base model. QLoRA attacks that cost by keeping the base model in a 4-bit quantized representation while backpropagating through it into LoRA adapters \cite{dettmers2023qlora}. The base weights are not updated; gradients update only the low-rank matrices. Activations, adapter weights, and some computation may still use higher precision, but the dominant model-weight storage is much smaller.
+LoRA reduces trainable parameters but does not eliminate the memory needed to store the frozen base model. QLoRA addresses this by maintaining the base weights in a 4-bit quantized format while backpropagating through them into the LoRA adapters~\cite{dettmers2023qlora}. While base weights remain frozen, gradients propagate into the low-rank matrices. Activations and adapter weights typically remain in higher precision to maintain accuracy during the update.
 
-A rough memory comparison for a model with $N$ parameters is
+To compare training memory, use the same boundary for both methods. Let $M$ denote bytes of storage. For full fine-tuning with Adam and no separate master copy, the main terms are
 \begin{equation}
-  M_{\mathrm{full}} \approx M(W) + M(\nabla W) + M(\mathrm{Adam}_1) + M(\mathrm{Adam}_2),
+  M_{\mathrm{full}} \approx M(W) + M(\nabla W) + M(\mathrm{Adam}_1) + M(\mathrm{Adam}_2)+M(\mathrm{activations}),
   \label{eq:full-ft-memory}
 \end{equation}
-where the optimizer states can exceed the parameter memory. In QLoRA, the dominant terms become
+where the last term covers the activations retained for backpropagation. For an adapter $\phi$ trained through a frozen quantized matrix $W_0$, the corresponding estimate is
 \begin{equation}
   M_{\mathrm{QLoRA}} \approx M_{\mathrm{4bit}}(W_0) + M(\phi) + M(\nabla \phi) +
   M(\mathrm{optimizer}(\phi)) + M(\mathrm{activations}).
   \label{eq:qlora-memory}
 \end{equation}
-The last term can still be large, especially with long sequences and large batches, so gradient checkpointing and sequence packing remain important.
+Include block scales in the quantized storage term. Both estimates omit temporary buffers, allocator overhead and communication workspaces. The two activation terms need not be equal. Measure them at matched sequence lengths and microbatch sizes. A large reduction in optimizer storage can coexist with a small change in peak memory when activations dominate.
 
-Quantization is not free. A 4-bit base model introduces quantization error, kernel constraints, and sometimes slower wall-clock training if hardware kernels are inefficient. QLoRA uses NormalFloat 4-bit quantization, double quantization, and paged optimizers to make the recipe practical, but those techniques do not guarantee that every model and task will match full fine-tuning. Evaluation must compare task quality, regression behavior, and calibration, not just whether the run fits on one GPU.
+Quantization introduces tradeoffs. A 4-bit representation imposes error and potentially slows throughput if hardware kernels are not optimized. While QLoRA utilizes techniques like NormalFloat 4-bit and paged optimizers to improve usability, these do not guarantee performance equivalence with full precision fine-tuning. Evaluations must prioritize task quality and regression behavior over simple GPU fit.
 
-These three pieces should be reported separately. NF4 is a storage format chosen for approximately normal pretrained weights; it does not mean all computation happens in four bits. A typical QLoRA path stores frozen blocks in NF4, dequantizes to a higher computation dtype for matrix multiplies, and sends gradients through the dequantized path into LoRA matrices. Double quantization reduces scale and zero-point overhead by quantizing the per-block quantization constants; its benefit depends on block size and scale storage. Paged optimizers target peak-memory spikes rather than average memory by letting optimizer states move through unified memory when long sequences or checkpointing make activations peak. A reproducible QLoRA report should state storage dtype, compute dtype, block size, double-quant setting, target modules, whether adapters cover all linear layers or only attention projections, gradient checkpointing, paged optimizer, maximum sequence length, and peak memory.
+Separate storage precision from arithmetic precision. A kernel can read a block of four-bit codes and a scale, reconstruct higher-precision values for multiplication and accumulate products at another precision. Double quantization compresses the scale metadata. A paged optimizer addresses memory pressure from optimizer state. These mechanisms save different allocations and have different costs. Report the block size, compute format, optimizer, checkpointing policy and context length alongside the four-bit label.
 
-NF4 should also not be treated as a universal theorem about four-bit codes. In absmax blockwise quantization, the distribution after dividing by the block maximum depends on the block size, so a fixed set of codepoints cannot be optimal for every block size \cite{yoshida2023nf4}. This does not invalidate QLoRA's empirical recipe, but it makes the quantization report more important: an implementation should name the exact quantization type, block or group size, scale storage, and dequantization path. In common BitsAndBytes-style QLoRA setups, the concrete knobs include \texttt{load\_in\_4bit}, \texttt{bnb\_4bit\_quant\_type}, \texttt{bnb\_4bit\_compute\_dtype}, \texttt{bnb\_4bit\_use\_double\_quant}, and whether a paged optimizer such as \texttt{paged\_adamw\_32bit} is used.
+The NormalFloat codebook allocates levels for a reference distribution. Actual weights are quantized in finite blocks, often after normalization by a block maximum. Changing block size therefore changes both metadata cost and the distribution presented to the quantizer~\cite{yoshida2023nf4}. Compare error by layer as well as task quality. One matrix with a few large entries may behave differently from a matrix with a similar overall variance.
 
-Low-bit loading is also a placement contract. A script that sets \texttt{load\_in\_8bit=True}, \texttt{device\_map=auto}, and a per-GPU \texttt{max\_memory} cap is not only changing arithmetic precision; it is deciding where layers live, how much headroom is reserved, and whether CPU offload or uneven device placement can affect latency. Likewise, QLoRA training scripts often combine \texttt{bits=4}, NF4, double quantization, BF16 compute, gradient checkpointing, grouped-by-length batching, and a paged optimizer. Reporting only ``4-bit LoRA'' loses the actual systems recipe.
+Low-bit model loading also establishes a hardware placement contract across devices. When a launch script configures \texttt{load\_in\_8bit=True}, \texttt{device\_map=auto}, and a per-GPU \texttt{max\_memory} budget, the code alters more than numerical precision. Those flags determine physical layer placement across accelerators, reserve memory headroom for activations, and dictate whether host CPU offloading or unbalanced device partitioning introduces communication latency. Similarly, production QLoRA training scripts routinely combine \texttt{bits=4}, NF4 weight storage, double quantization, BF16 matrix computation, gradient checkpointing, length-grouped batch construction, and a paged optimizer. Summarizing this coupled systems configuration merely as 4-bit LoRA obscures the mechanisms responsible for throughput and memory stability.
 
-The current PEFT quantization guide makes LoftQ and target selection concrete~\cite{huggingface2026peftquantization}. Before training, the quantized model should be prepared for k-bit training, and the report should preserve the exact \texttt{BitsAndBytesConfig}: \texttt{load\_in\_4bit}, \texttt{bnb\_4bit\_quant\_type}, double quantization, and compute dtype. For LoftQ to affect the quantization error broadly, LoRA generally needs to target as many linear layers as possible, often with an all-linear target-module setting rather than only query and value projections. The convenient \texttt{replace\_lora\_weights\_loftq} path updates only the LoRA weights in one step, keeps the original quantized base weights, requires safetensors, and currently targets bitsandbytes 4-bit models. That tradeoff is attractive for compatibility, but it is not the same experiment as jointly iterating LoRA and quantized base weights.
+A quantization configuration controls which modules use low-bit storage and which remain in a higher-precision format~\cite{huggingface2026peftquantization}. Verify the loaded dtypes, confirm that only the intended factors and optional heads have gradients, and compare the frozen quantized model with the original before tuning. Without that first comparison a loss due to quantization can be mistaken for a failure of the adapter.
 
 \section{Choosing Rank, Targets, and Hyperparameters}
 \index{hyperparameter tuning}\index{fused QKV}\index{target module}
 \label{sec:rank-target-hyperparameters}
 
-Rank $r$ controls capacity. A rank that is too small underfits; a rank that is too large consumes more memory and may overfit a small dataset. The scaling parameter $\alpha$ controls the magnitude of the update relative to the base matrix. Practitioners often hold $\alpha/r$ or $\alpha$ in a conventional range, but the stable choice depends on optimizer, target modules, dataset size, and whether the base is quantized.
+Rank $r$ determines the capacity of the update. A rank too small leads to underfitting, while excessive rank increases memory and potential overfitting. The scaling parameter $\alpha$ modulates the update magnitude. While practitioners often select a conventional $\alpha/r$ or $\alpha$, stability depends on the optimizer, dataset, and whether the base model is quantized.
 
-Target selection is usually more important than small changes in rank. If only the value projection is adapted, the model can alter what information is passed forward but has less control over how attention queries are formed. If feed-forward matrices are adapted, the adapter can change tokenwise transformations and often gains expressive power at a higher parameter cost. A defensible experiment grid varies one factor at a time: rank, target modules, learning rate, dropout, and number of training tokens.
+Selecting which linear modules to adapt typically influences downstream task quality more than making minor adjustments to the adapter rank. Adapting only the attention value projection lets the model modify the token representations routed forward, yet it restricts control over how attention queries and keys compute token-to-token relevance. Extending adaptation to the feed-forward network matrices allows the low-rank factors to alter point-wise token transformations, substantially increasing expressive capacity at the expense of a larger trainable parameter count. A rigorous experimental grid isolates these effects by varying one hyperparameter at a time across adapter rank, target-module set, learning rate, dropout probability, and total training tokens.
 
-Learning rates for adapters are often higher than full fine-tuning rates because the trainable matrices are newly initialized and small. This does not mean larger is always better. Too high a learning rate can produce brittle format imitation, loss spikes, or safety drift. A useful training log reports trainable parameter count, peak memory, tokens per second, gradient norm, training loss, validation loss, and task metrics.
+Learning rates for adapters are generally higher than for full fine-tuning because adapter weights are initialized differently. However, higher is not inherently better. Excessively high rates can cause format instability or loss spikes. Maintain logs recording trainable parameter count, peak memory usage, gradient norms, and both loss and performance metrics to diagnose training issues.
 
-The data collator remains critical. PEFT does not fix incorrect label masks, broken padding, or chat-template mismatches. A LoRA training implementation that freezes the base model, enables gradient checkpointing, disables the inference cache during training, pads to the longest sequence in the batch, and saves only trainable adapter weights captures the right systems shape. The textbook lesson is broader than the implementation: adapter training still inherits every preprocessing and evaluation obligation from SFT.
+Reuse the label and boundary tests from instruction tuning. A frozen base can still be trained through a misaligned target. Before a large run, inspect the first nonzero gradient on each factor, the count of active labels and the result of disabling all adapters. The last check should recover the chosen frozen baseline, which may itself be quantized.
 
-Concrete QLoRA SFT scripts make this contract visible. Source and target lengths are often truncated separately, for example with distinct source and response token budgets; a \texttt{train\_on\_source} flag decides whether prompt tokens receive labels or are filled with an ignore index. Grouping examples by length changes memory use and sometimes throughput, so it belongs in the run card. Adapter-only checkpoints are another trap: if resumption reloads adapter weights but not optimizer and scheduler state, the resumed curve is not the same experiment. A report should say whether optimizer state, scheduler state, random state, tokenizer changes, and adapter weights all survive save-and-resume.
+Production QLoRA supervised fine-tuning scripts expose these data-handling contracts through explicit flags. Pipelines frequently enforce separate truncation budgets for prompt and response segments, while a boolean \texttt{train\_on\_source} parameter controls whether prompt tokens contribute to the cross-entropy loss or receive an ignore index. Length-grouped batch sampling alters both peak memory allocation and token throughput, requiring explicit documentation on the experimental run card. Saving adapter-only checkpoints introduces an additional reproducibility hazard during training interruptions. If a resumed job reloads the saved low-rank weights without restoring the optimizer moments and learning-rate scheduler state, the subsequent optimization trajectory diverges from an uninterrupted run. Consequently, technical reports must state whether optimizer states, scheduler counters, random number generator states, modified tokenizer files, and adapter weights all persist intact across checkpoint save-and-resume cycles.
 
 \section{Systems Costs and Deployment}
 \index{adapter serving}\index{adapter!serving}\index{adapter merging}\index{adapter!merging}\index{multi-tenant serving}
 \label{sec:peft-systems-deployment}
 
-PEFT changes the deployment architecture. With full fine-tuning, each adapted model is a complete checkpoint. With LoRA or adapters, many tasks may share one base checkpoint plus small task-specific files. This is attractive for storage and governance: a base model can be approved once, while adapters are reviewed and versioned separately. It also creates runtime challenges.
+Keeping many adapters behind one base model changes the scheduling problem. A batch can contain requests for several tasks, with one shared dense multiplication and task-specific low-rank paths. Grouping requests by adapter reduces switching work but can leave uncommon tasks waiting. Compare latency by task frequency as well as aggregate throughput.
 
-If adapters are loaded dynamically, the server must batch requests that use different adapter ids. A batch containing many adapters may lose some efficiency because each request needs a different low-rank path or merged weight set. If adapters are premerged, the server regains dense inference speed but loses cheap swapping and may need many resident model copies. If the base model is quantized, merging can require dequantization or a specialized quantized-merge path.
+When an inference server loads task adapters dynamically, the request scheduler must batch incoming queries that specify distinct adapter identifiers. Mini-batches spanning multiple active adapters often suffer reduced hardware utilization because each request requires separate low-rank matrix multiplications or isolated weight reads rather than one uniform dense matrix multiply. Premerging an adapter directly into the base weights restores standard dense-inference throughput, yet this static approach eliminates rapid adapter swapping and forces the cluster to hold multiple full-sized model copies in accelerator memory. Furthermore, when the serving stack relies on a quantized base model, merging low-rank floating-point weights either triggers full weight dequantization or requires custom kernels that merge updates directly into quantized blocks.
 
-Adapters also appear inside training systems. In a memory-constrained RLHF loop, one frozen base can support a trainable policy adapter, a frozen reward-model adapter, and a reference path for KL scoring. The benefit is that the system avoids loading several full model copies. The risk is role confusion: reward scoring, KL computation, and policy updates are all ordinary forward passes unless the runtime records which adapter is active. Adapter id, score head, train/eval mode, frozen parameters, and merge state therefore belong in the checkpoint and training log.
+A useful stress test alternates two adapters while keeping the prompt fixed. Run A alone, B alone, and then A, B, A in one process. Compare each set of logits to its isolated reference. During the switch, rebuild or validate any prefix cache that depends on modified projections. The same token IDs do not imply identical keys when the weights have changed.
 
-Adapter composition is another operational risk. Two adapters trained separately may both improve their own tasks but degrade each other when summed or applied sequentially. A domain adapter that changes style can interfere with a safety adapter that depends on precise refusal wording. A multilingual adapter can improve target-language fluency while degrading English regression tests. Composition should be treated as a new model release, not as a bookkeeping operation.
+Composing adapters introduces operational risks. Combining two task-specific adapters may lead to degraded performance if they interfere with one another. A style adapter might disrupt the behavior of a safety adapter. Treat any adapter composition as a new model release that requires independent validation rather than assuming simple arithmetic summation preserves individual benefits.
 
-LoRA merging has the same release risk. Platypus-style model building fine-tuned LoRA modules on a curated STEM/logical-reasoning mixture and then evaluated merges with other fine-tuned models, while explicitly checking training data for benchmark leakage \cite{lee2023platypus}. The practical rule is that a merged model inherits both adapters' data and evaluation obligations. Similar leaderboard scores do not imply that two adapters will compose well; the merge must be tested by domain slice, safety slice, contamination audit, and regression benchmark.
+Merging independently trained LoRA checkpoints carries significant release and governance risks. For example, the Platypus model family trained LoRA modules on a curated mixture of STEM and logical-reasoning datasets, evaluated weight merges alongside external fine-tuned checkpoints, and audited all training sources to prevent test-set benchmark leakage~\cite{lee2023platypus}. In practice, any merged checkpoint inherits the combined data licensing, safety filtering, and evaluation obligations of every constituent adapter. Strong standalone leaderboard scores from two individual adapters never guarantee constructive composition after linear weight averaging. Release engineers must validate the merged artifact across targeted domain slices, safety red-teaming suites, benchmark contamination audits, and general capability regression benchmarks.
 
-Finally, PEFT does not remove the need for data security. An adapter can memorize sensitive examples even if it is small. Shipping only adapter weights is not a privacy guarantee. Membership inference, prompt extraction, and direct memorization tests are still relevant when the fine-tuning set contains private documents or user conversations.
+A small adapter can still encode information about its training examples. Keep its provenance, permissions and intended audience alongside the weights. Test the combined system on an authorized privacy evaluation set and document the limits of that test. Restrict access to the same extent as any other derived model with comparable exposure to the data.
 
 \section{Evaluation of Adapted Models}
 \index{catastrophic forgetting}\index{base-model regression}\index{domain evaluation}
 \label{sec:peft-evaluation}
 
-A PEFT report should include four classes of metrics. First, task metrics measure the reason for adaptation: exact match, execution accuracy, pass rate, retrieval-grounded answer quality, or human preference. Second, regression metrics measure what should not have changed: general chat quality, multilingual behavior, math, code, safety, and calibration. Third, systems metrics measure whether PEFT achieved the intended efficiency: trainable parameters, peak memory, training time, checkpoint size, tokens per second, and serving latency. Fourth, robustness metrics test sensitivity to prompt paraphrases, longer contexts, unseen schemas, and adversarial examples.
+Comprehensive evaluation of an adapted model requires tracking four distinct metric categories. Task metrics quantify the primary objective of adaptation through exact-match scores, code execution accuracy, unit-test pass rates, retrieval-grounded answer fidelity, or blinded human preference win rates. Regression metrics monitor capabilities that adaptation must preserve, covering general conversational fluency, multilingual translation, mathematical reasoning, code synthesis, safety refusal behavior, and probabilistic calibration. Systems metrics verify whether the chosen PEFT method delivered its expected resource savings across trainable parameter count, peak device memory, wall-clock training duration, serialized checkpoint size, training throughput in tokens per second, and production serving latency. Robustness metrics measure behavioral stability when inputs contain paraphrased instructions, extended context lengths, unseen structured schemas, or adversarial jailbreak prompts.
 
-Comparisons must be fair. A LoRA model trained for 10,000 target tokens should not be compared to a full fine-tune trained for 10 million target tokens without accounting for data. A QLoRA run should not be declared equivalent to full fine-tuning because one benchmark matches. A prompt-tuned model should not be penalized for consuming context length unless the deployment actually has a tight context budget. The question is not which PEFT method is globally best; it is which method gives enough adaptation under the memory, latency, storage, and governance constraints of the application.
+For a controlled rank experiment, fix the target matrices, examples, order, token budget and evaluation prompts. State whether the scale $\alpha/r$ changes as rank varies. If it does, the experiment varies two factors. To compare systems under a fixed memory ceiling, report the batch size each configuration could actually use and distinguish this second comparison from the first.
 
-QLoRA's large experiment grid also shows a PEFT-specific trap: cheap training makes it easy to run many datasets, but dataset suitability can dominate dataset size. A small high-quality instruction set may beat a much larger mismatched mixture. PEFT reports should therefore state not only number of examples but source, filtering, task match, language and domain coverage, deduplication, and whether benchmark prompts or style leaked into tuning.
+The large experiment grid of QLoRA also exposes a methodological risk specific to PEFT. Low training cost makes running many datasets easy, yet dataset suitability can dominate dataset size. A small, high-quality instruction set can outperform a much larger mixture of mismatched examples. PEFT reports should therefore document the number of examples together with the data source, filtering criteria, task match, language and domain coverage, and deduplication procedures. Authors should also state whether benchmark prompts or stylistic patterns leaked into the tuning data.
 
-Table~\ref{tab:lora-rank-accounting} gives a concrete scale check for common ranks in one square projection.
+Table~\ref{tab:lora-rank-accounting} gives a check on the factor count. With $d=4096$ and $r=16$, the two factors contain 131,072 entries. At two bytes per entry they occupy 256 KiB. Applying this choice to two square projections in each of 32 layers gives 16 MiB of factors. The estimate excludes gradients, optimizer state and all base weights. It also assumes square projections, which need not hold for grouped keys and values.
 
-\begin{table}[t]
-\caption{Example LoRA parameter counts for one square projection with width $d=4096$.}
-\label{tab:lora-rank-accounting}
-\small
-\centering
-\begin{tabular}{@{}rrrr@{}}
+\begin{table}[htbp]
+\caption{One square projection of width 4,096 has 16,777,216 weights. Fractions refer to this matrix alone. BF16 storage excludes gradients and optimizer state.}\label{tab:lora-rank-accounting}
+\TableSetup{8}
+\begin{tabular}{@{}R{.12}R{.24}R{.23}R{.22}R{.19}@{}}
 \toprule
-Rank $r$ & LoRA parameters $2rd$ & Full matrix parameters $d^2$ & Fraction \\
+\TableHead{Rank} & \TableHead{One factor} & \TableHead{Both factors} & \TableHead{Fraction} & \TableHead{BF16 (KiB)} \\
 \midrule
-4  & 32{,}768   & 16{,}777{,}216 & 0.20\% \\
-8  & 65{,}536   & 16{,}777{,}216 & 0.39\% \\
-16 & 131{,}072  & 16{,}777{,}216 & 0.78\% \\
-64 & 524{,}288  & 16{,}777{,}216 & 3.12\% \\
+4 & 16,384 & 32,768 & 0.195\% & 64 \\
+\addlinespace[2pt]
+8 & 32,768 & 65,536 & 0.391\% & 128 \\
+\addlinespace[2pt]
+16 & 65,536 & 131,072 & 0.781\% & 256 \\
+\addlinespace[2pt]
+32 & 131,072 & 262,144 & 1.563\% & 512 \\
+\addlinespace[2pt]
+64 & 262,144 & 524,288 & 3.125\% & 1,024 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -217,7 +221,7 @@ Rank $r$ & LoRA parameters $2rd$ & Full matrix parameters $d^2$ & Fraction \\
 \label{sec:peft-key-terms}
 
 \begin{description}
-\item[Adapter] A small trainable module inserted into a frozen pretrained network, often using a bottleneck projection and residual connection.
+\item[Adapter] A trainable module inserted into a frozen network, usually via a bottleneck projection.
 \item[Zero-gated prompt adapter] A prompt-style adapter whose contribution is initially gated near zero so the frozen base path dominates early training.
 \item[LoRA] A low-rank additive update to selected weight matrices, usually mergeable into the base weights for inference.
 \item[rsLoRA] A LoRA scaling variant that uses $\alpha/\sqrt{r}$ rather than $\alpha/r$ to make higher-rank adapters easier to train.
@@ -225,7 +229,7 @@ Rank $r$ & LoRA parameters $2rd$ & Full matrix parameters $d^2$ & Fraction \\
 \item[Activated LoRA] A LoRA variant that activates only after an invocation token sequence, enabling base-cache reuse before the boundary but preventing ordinary merging.
 \item[QLoRA] A recipe that trains LoRA adapters while storing the frozen base model in a low-bit quantized format.
 \item[LoftQ] A LoRA initialization strategy for quantized training that initializes adapter weights to reduce quantization error.
-\item[NF4] A 4-bit storage format used by QLoRA for approximately normal pretrained weights before dequantized computation; its behavior still depends on block size and scale handling.
+\item[NF4] A 4-bit storage format used by QLoRA for approximately normal pretrained weights before dequantized computation. Its behavior still depends on block size and scale handling.
 \item[Double quantization] Quantization of quantization constants, reducing the metadata overhead of low-bit block quantization.
 \item[Paged optimizer] An optimizer implementation that uses unified-memory paging to absorb activation-driven peak-memory spikes.
 \item[Rank] The dimension $r$ of the low-rank update in LoRA, controlling adapter capacity and parameter count.
@@ -239,13 +243,13 @@ Rank $r$ & LoRA parameters $2rd$ & Full matrix parameters $d^2$ & Fraction \\
 \label{sec:peft-exercises}
 
 \begin{enumerate}
-\item For a square projection matrix with width $4096$, compute the LoRA parameter count for ranks $4$, $8$, $16$, and $64$. Compare each to the full matrix parameter count.
-\item Implement Equation~\ref{eq:lora-update} for one linear layer. Initialize the adapter so that the adapted layer is initially identical to the base layer, then verify the equality numerically.
-\item Fine-tune the same small model with LoRA on query/value projections only and on all attention projections. Report trainable parameters, validation loss, task metric, and one regression metric.
-\item Design a QLoRA memory budget for a 7B-parameter model. List which terms come from quantized base weights, adapters, optimizer states, gradients, and activations.
-\item Write the reproducibility checklist for a QLoRA run, including storage dtype, compute dtype, block size, double quantization, target modules, gradient checkpointing, paged optimizer, maximum sequence length, peak memory, and dataset filtering.
-\item Design an evaluation plan for merging two LoRA adapters. Include domain-slice gains, regression tasks, safety checks, and benchmark-contamination checks for both source datasets.
-\item Choose a domain task where prompt tuning might be preferable to LoRA and one where LoRA might be preferable to prompt tuning. Justify the choice using deployment constraints.
-\item Suppose two adapters improve different tasks separately but fail when combined. Propose three diagnostic experiments to distinguish rank interference, conflicting data, and prompt-template mismatch.
-\item Write a modern LoRA configuration manifest for a QLoRA run. Include initialization, rsLoRA or DoRA choices, LoftQ path, module targets versus raw-parameter targets, trainable token indices, mergeability, quantization config, and runtime-only options.
+\item\label{ex:guided-10} A square projection has width 4,096. Calculate the number of trainable entries at ranks four, eight, sixteen and sixty-four. Which rank uses one part in 128 of the dense parameter count?~\hyperref[sol:guided-10]{\textcolor{Sea}{\textit{Solution}}}.
+\item Implement Equation~\ref{eq:lora-update} for a linear layer in Python. Initialize the adapter such that the product remains zero, and verify that the initial output matches the frozen base layer numerically.
+\item Perform fine-tuning on a small model twice: once targeting only query/value projections and once targeting all attention projections. Compare the trainable parameter count, validation loss, and task metrics to analyze the utility of broader targets.
+\item Create a detailed memory budget for training a 7B-parameter model. Categorize memory costs into frozen base weights, LoRA adapters, optimizer states, gradient buffers, and activation logs to identify the primary constraints for your hardware.
+\item Develop a reproducibility checklist for QLoRA. Include requirements for storage dtype, compute precision, block sizes, double-quantization configuration, target modules, gradient checkpointing, paged optimizer settings, maximum sequence length, peak memory usage, and all data-filtering criteria used for the final training set.
+\item Propose an evaluation protocol for merging two distinct LoRA adapters. Include steps for measuring domain-specific performance, general regression tasks, potential safety issues, and a contamination audit to detect benchmark data in the training sets of either adapter.
+\item Select one domain task where prompt tuning is preferable and one where LoRA is superior. Use specific deployment constraints such as context-length limits, latency requirements, or storage capacities to justify the suitability of each method for your chosen scenarios.
+\item When two adapters perform well individually but fail when combined, design three diagnostic experiments. Propose tests to isolate rank interference, data source conflicts, or mismatches in the underlying prompt templates used to train the two adapters.
+\item Draft a comprehensive LoRA configuration for a QLoRA project. Specify the initialization, scaling variants, LoftQ path, target module strategy, indices for embedding training, mergeability preferences, quantization settings, and any runtime-only modifications required for successful deployment in a multi-tenant production environment.
 \end{enumerate}

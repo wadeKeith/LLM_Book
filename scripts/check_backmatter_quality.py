@@ -40,7 +40,7 @@ EN_PROVENANCE_MARKERS = (
     "cited",
 )
 
-ZH_NOTATION_MARKERS = ("B 表示", "T 表示", "d 表示", "V 表示", "theta", "policy theta", "p theta")
+ZH_NOTATION_MARKERS = ("$B$ 表示", "$T$ 表示", "$d$ 表示", "$V$ 表示", r"$\theta$", r"$\pi_\theta$", r"$p_\theta$")
 ZH_RUN_CARD_MARKERS = (
     "代码版本",
     "数据版本",
@@ -97,7 +97,7 @@ def section_body(text: str, heading: str) -> str:
 
 
 def zh_appendix_text(text: str) -> str:
-    match = re.search(r"\\chapter\{附录：记号、实验记录与术语\}(.*?)(?=\\backmatter|\Z)", text, re.DOTALL)
+    match = re.search(r"\\chapter\{记号、实验记录、解答与术语\}(.*?)(?=\\backmatter|\Z)", text, re.DOTALL)
     return match.group(1) if match else ""
 
 

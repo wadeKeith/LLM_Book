@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 AUDIT_DIR = Path(os.environ.get("VISUAL_AUDIT_DIR", "/tmp/llm_book_visual_audit"))
-EXPECTED_PNGS = int(os.environ.get("VISUAL_AUDIT_EXPECTED_PNGS", "360"))
+EXPECTED_PNGS = int(os.environ.get("VISUAL_AUDIT_EXPECTED_PNGS", "543"))
 AUDIT_DPI = int(os.environ.get("VISUAL_AUDIT_DPI", "130"))
 INK_THRESHOLD = int(os.environ.get("VISUAL_AUDIT_INK_THRESHOLD", "245"))
 MIN_INK_RATIO = float(os.environ.get("VISUAL_AUDIT_MIN_INK_RATIO", "0.0015"))
@@ -39,29 +39,8 @@ class PngMetrics:
 
 
 AUDIT_RANGES = (
-    AuditRange("en_title", 1, 1),
-    AuditRange("en_toc", 9, 12),
-    AuditRange("en_architecture", 37, 45, expected_blank_pages=(38,)),
-    AuditRange("en_serving", 75, 83, expected_blank_pages=(76,)),
-    AuditRange("en_multimodal", 173, 181, expected_blank_pages=(178,)),
-    AuditRange("en_backmatter", 217, 238),
-    AuditRange("zh_title", 1, 1),
-    AuditRange("zh_toc", 3, 16),
-    AuditRange("zh_data", 20, 42),
-    AuditRange("zh_transformer", 43, 53),
-    AuditRange("zh_gpt", 54, 65),
-    AuditRange("zh_llama", 66, 81),
-    AuditRange("zh_optimization", 82, 96),
-    AuditRange("zh_distributed", 97, 119),
-    AuditRange("zh_serving", 120, 139),
-    AuditRange("zh_sft", 140, 153),
-    AuditRange("zh_peft", 154, 170),
-    AuditRange("zh_domain", 171, 183),
-    AuditRange("zh_alignment", 184, 235),
-    AuditRange("zh_multimodal", 236, 253),
-    AuditRange("zh_evaluation", 254, 268),
-    AuditRange("zh_appendix", 279, 280),
-    AuditRange("zh_backmatter", 269, 308),
+    AuditRange("en_pages", 1, 264, expected_blank_pages=(2, 4, 6, 16, 18, 26, 38, 48, 100, 116, 138, 150, 194, 238, 246)),
+    AuditRange("zh_pages", 1, 279),
 )
 
 

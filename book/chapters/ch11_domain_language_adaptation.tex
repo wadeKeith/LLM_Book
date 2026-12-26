@@ -1,94 +1,83 @@
 \chapter{Domain and Language Adaptation}
 \label{ch:domain-language-adaptation}
 
-\abstract{This chapter studies how LLMs are adapted to Chinese, domain-specific corpora, NL2SQL, medical-style retrieval tasks, and other specialized settings. It compares continual pretraining, supervised fine-tuning, retrieval, tokenizer extension, adapter-based updates, evaluation under domain shift, and governance boundaries for private or high-stakes knowledge.}
+\abstract{A stale answer, a misunderstood term and an invalid output field can all receive the same zero on a domain benchmark. They call for different interventions. This chapter uses a revised manual and a database query to separate access to facts from language coverage and output control. It compares retrieval, vocabulary extension, continued pretraining and supervised adaptation, then designs held-out tests that measure what the intervention fixed and which earlier capabilities it disturbed.}
 
-\paragraph{Chapter contract.} The reader should leave this chapter able to diagnose whether a domain or language gap is caused by data, vocabulary, retrieval, task format, or evaluation shift, and then choose a lower-risk adaptation path before changing model weights.
+\paragraph{Learning objectives.} By the end of this chapter, you should be able to use a correct passage, a paraphrase and a relaxed output format to diagnose one error, then choose among retrieval, vocabulary changes and weight updates and test the result under a new domain split.
 
 \section{Adaptation Is a Diagnosis}
 \index{domain adaptation}\index{language adaptation}\index{error analysis}
 \label{sec:domain-adaptation-diagnosis}
 
-Domain adaptation is not one method. It is a diagnosis of what the base model lacks. A model may fail in a new setting because the tokenizer fragments the language badly, because the relevant facts were absent or stale during pretraining, because the domain uses unfamiliar style and discourse conventions, because the task requires a structured output grammar, or because the answer must be grounded in private documents that should never be memorized into model weights. Each diagnosis points to a different intervention.
+The assistant gives the old page limit for a printer. A training team could add thousands of corrected examples. A search team could change one entry in the manual index. Before choosing either, give the assistant the current sentence directly. If the answer changes, the failure is at least partly sensitive to the information supplied at inference. That observation costs one prompt and can redirect the entire investigation.
 
-Table~\ref{tab:adaptation-diagnosis} gives a practical decision map. Continual pretraining, SFT, LoRA, tokenizer extension, and retrieval are complementary tools, not substitutes with the same risk profile. The cheapest intervention that addresses the actual failure should be tried before a more invasive one.
+Table~\ref{tab:adaptation-diagnosis} maps observed failures to small comparisons. Read each row as a way to narrow the possibilities. A positive result rarely identifies a unique cause. Giving the model a short passage, for instance, changes the length and position of the relevant text as well as its availability.
 
-\begin{table}[t]
-\caption{Decision map for diagnosing domain adaptation needs.}
-\label{tab:adaptation-diagnosis}
-\small
-\begin{tabular}{@{}p{3.1cm}p{4.2cm}p{4.5cm}@{}}
+\begin{table}[htbp]
+\caption{Intervene on one source of a domain error before committing to a new training run.}\label{tab:adaptation-diagnosis}
+\TableSetup{4}
+\begin{tabular}{@{}L{.25}L{.37}L{.38}@{}}
 \toprule
-Observed Failure & Likely Cause & Candidate Intervention \\
+\TableHead{Symptom} & \TableHead{Controlled change} & \TableHead{Interpretation if it helps} \\
 \midrule
-Many tokens per word or character & Tokenizer mismatch & Vocabulary extension or a language-specialized tokenizer \\
-Knows style but not facts & Missing or changing knowledge & Retrieval first; continual pretraining only for stable public corpora \\
-Correct facts, wrong format & Interface or output contract missing & SFT or PEFT on demonstrations with validators \\
-Fails on schemas or APIs & Poor grounding in structured context & Schema-aware prompting, SFT, execution feedback, or tool use \\
-Good benchmark, bad deployment & Distribution shift or contamination & Private held-out evaluation and slice analysis \\
-Unsafe advice in high-stakes domain & Policy and evidence boundaries unclear & Domain safety data, abstention rules, expert review, and monitoring \\
+\RowKey{Old fact} & Supply the current revision. & Check the index and effective dates. \\
+\addlinespace[2pt]
+\RowKey{Unknown term} & Replace it with a definition. & Inspect segmentation and domain coverage. \\
+\addlinespace[2pt]
+\RowKey{Invalid record} & Accept an equivalent text reply. & Test the schema and parser separately. \\
+\addlinespace[2pt]
+\RowKey{Wrong column} & Vary one row where two dates differ. & Check schema linking and execution tests. \\
+\addlinespace[2pt]
+\RowKey{Poor transfer} & Hold out an entire customer. & Look for repeated templates across splits. \\
+\addlinespace[2pt]
+\RowKey{Unclear scope} & Add the missing scope condition. & Review examples of when to ask for clarification. \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The most common error is to call every failure a fine-tuning problem. If the user asks about a private handbook updated last week, fine-tuning is the wrong default: retrieval gives freshness and access control. If the model cannot produce valid SQL for a known schema, supervised examples and execution validators may be appropriate. If the model uses too many tokens for a target language, tokenizer and continued pretraining choices matter before instruction style. If the application is medical, legal, or financial, the adaptation plan must include evidence boundaries and expert evaluation, not only a higher score.
+Construct a held-out set before selecting a remedy. Include cases with old and new facts, familiar and unfamiliar terms, and natural-language and structured responses. On each item save the evidence available at answer time and the first stage at which a correct response becomes impossible. Otherwise an improvement in retrieval can be hidden by an unchanged parser.
 
-Figure~\ref{fig:domain-adaptation-loop} turns that rule into a diagnosis loop that can be repeated as new failure slices appear.
+Figure~\ref{fig:domain-adaptation-loop} follows the printer example through three interventions. First supply the correct version. If the response remains wrong, remove the format constraint. If it still fails, paraphrase one technical term. Restore the previous setting after each comparison when estimating an isolated effect. If the interventions are cumulative, a recovery shows what helped conditional on the earlier changes.
 
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
-\resizebox{0.98\textwidth}{!}{%
-\begin{tikzpicture}[node distance=0.9cm and 1.05cm]
-\node[llmblock, text width=0.20\textwidth] (fail) {Observed failure\\examples and slices};
-\node[llmblock, right=of fail, text width=0.20\textwidth] (diagnosis) {Diagnosis\\tokenizer, facts, format, policy};
-\node[llmblock, right=of diagnosis, text width=0.20\textwidth] (intervention) {Intervention\\retrieval, SFT, PEFT, CPT};
-\node[llmblock, right=of intervention, text width=0.20\textwidth] (evidence) {Evidence\\quality, cost, risk};
-\draw[llmarrow] (fail) -- (diagnosis);
-\draw[llmarrow] (diagnosis) -- (intervention);
-\draw[llmarrow] (intervention) -- (evidence);
-\draw[llmarrow] (evidence.south) .. controls +(0,-1.0) and +(0,-1.0) .. node[below, font=\small] {new failure slices} (fail.south);
-\node[llmnote, below=0.9cm of intervention, text width=0.54\textwidth] (rule) {The cheapest acceptable intervention is the one whose measured improvement survives freshness, privacy, rollback, and regression tests.};
-\draw[llmdash] (rule.north west) -- (diagnosis.south);
-\draw[llmdash] (rule.north east) -- (evidence.south);
-\end{tikzpicture}
-}
-\Description{Diagnosis-loop diagram moving from observed failure slices to diagnosis, intervention, evidence, and new failure slices, with a rule emphasizing quality, freshness, privacy, rollback, and regression tests.}
-\caption{Domain adaptation is a diagnosis loop. The same symptom can call for retrieval, supervised adaptation, continued pretraining, tokenizer work, or a governance change.}
-\label{fig:domain-adaptation-loop}
+\FigDiagnosis
+\Description{Supply the correct passage, allow a plain answer, then paraphrase a term if needed. Each recovery points to a different follow-up test.}
+\caption{Three probes for one wrong answer. A recovery identifies a useful next comparison. It does not establish a unique cause.}\label{fig:domain-adaptation-loop}
 \end{figure}
 
 \section{Language Adaptation}
 \index{multilingual model}\index{tokenizer coverage}\index{tokenization!coverage}\index{continued pretraining}
 \label{sec:language-adaptation}
 
-Language adaptation starts with tokenization. A subword tokenizer trained mostly on English may split Chinese, Thai, Arabic, or domain-specific symbols into long sequences. This increases context cost and makes long-range modeling harder. A simple diagnostic is token fertility:
+Vocabulary coverage affects both the amount of text that fits in a prompt and the number of predictions needed to generate a response. For a collection $\mathcal{S}_L$ of nonempty strings from language $L$, choose a unit such as a word, character or annotated domain term. Define mean token fertility by
 \begin{equation}
   F_L =
   \operatorname{avg}_{s\in \mathcal{S}_L}
   \frac{\mathrm{tokens}(s)}{\mathrm{units}(s)},
   \label{eq:token-fertility}
 \end{equation}
-where $\mathrm{units}(s)$ may be characters, words, or language-appropriate segments. Fertility should be compared across languages and domains using representative text. High fertility does not prove poor model quality, but it is an early warning for cost and coverage.
+where the denominator must be positive for each string. This average gives each string equal weight. Suppose one string contains one word and four tokens, while another has nine words and nine tokens. The mean of the two ratios is $(4+1)/2=2.5$. The pooled ratio is $13/10=1.3$ tokens per word. The first describes a typical sampled string. The second describes a typical word in the pooled collection. State the convention and the segmentation rule whenever comparing languages.
 
-There are three broad tokenizer strategies. The first is to keep the original tokenizer and adapt only weights. This is simple and preserves checkpoint compatibility, but it may waste context. The second is to extend the vocabulary with frequent target-language or domain tokens. New embeddings can be initialized from the average or composition of their old subpieces, then trained during continued pretraining. The third is to train a new tokenizer and convert or retrain the model. This can improve efficiency but is the most disruptive because embeddings, output heads, and compatibility with existing checkpoints change.
+Engineers typically choose among three broad tokenizer strategies. The first strategy retains the original tokenizer and updates only the model weights. Retaining the tokenizer simplifies implementation and preserves checkpoint compatibility, though it often wastes context capacity on fragmented scripts. The second strategy extends the vocabulary by adding frequent tokens from the target language or specialized domain. One can initialize the new embeddings by averaging or composing the representations of their constituent old subpieces, and then refine them during continual pretraining. The third strategy trains a new tokenizer from scratch and either converts or retrains the model. Replacing the tokenizer maximizes compression efficiency, yet it disrupts existing workflows because the embedding matrix, output head, and checkpoint compatibility all change.
 
-Vocabulary extension has an implementation contract. The tokenizer should be trained on representative target-language text, commonly with a subword method such as SentencePiece \cite{kudo2018sentencepiece}; the new vocabulary should preserve old token ids when checkpoint compatibility matters; and the embedding matrix and language-model head must be resized from $V\times H$ to $V'\times H$. If input and output embeddings are tied, both sides of the tie must remain consistent. The newly appended rows should be trained with continued pretraining before instruction tuning, preferably with replay data so the model does not forget the original language distribution. Chinese LLaMA and Alpaca followed this pattern by adding 20,000 Chinese tokens to LLaMA, producing a 49,953-token merged vocabulary and substantially reducing Chinese sequence length before Chinese continued pretraining and instruction tuning \cite{cui2023efficient}.
+Vocabulary extension imposes a strict implementation contract. Practitioners train the extended tokenizer on representative target-language text, typically using a subword algorithm such as SentencePiece~\cite{kudo2018sentencepiece}. When checkpoint compatibility matters, the merged vocabulary must preserve all original token identifiers, and the implementation must resize both the embedding matrix and the language-model head from $V\times H$ to $V'\times H$. If the architecture ties input and output embeddings, the resizing code must maintain consistency across both sides of that tie. Next, continual pretraining must update the newly appended matrix rows before instruction tuning begins, using general replay data so the model retains its original language distribution. The Chinese LLaMA and Alpaca projects followed this exact sequence by adding 20,000 Chinese tokens to LLaMA to create a 49,953-token merged vocabulary, which reduced Chinese sequence lengths substantially prior to Chinese continual pretraining and instruction tuning~\cite{cui2023efficient}.
 
-The Chinese LLaMA recipe also shows what a vocabulary-extension run card should contain. The new Chinese tokenizer was merged by vocabulary union, so old LLaMA token ids remained stable and new rows were appended to the embedding and LM-head matrices. The 7B basic run used a staged adaptation in which the newly added embeddings were trained before broader LoRA-based updates; later runs used LoRA over attention and MLP paths while keeping embeddings and the LM head trainable. Instruction-tuned Chinese Alpaca adds a padding token, so its serving stack must know that the tokenizer vocabulary differs from the base Chinese LLaMA tokenizer. These details matter for adapter reuse, checkpoint merging, perplexity comparison, and any regression test that mixes old English prompts with new Chinese prompts.
+The Chinese LLaMA recipe illustrates the technical specifications that a vocabulary-extension run card must record. Because the authors merged the new Chinese tokenizer through a vocabulary union, the original LLaMA token identifiers remained unchanged while new rows appended cleanly to the embedding and language-model head matrices. Their 7B basic run executed a staged adaptation that trained the newly added embeddings first before applying broader low-rank updates. Subsequent runs applied LoRA modules across attention and multilayer perceptron paths while keeping both the embeddings and the language-model head trainable. Furthermore, instruction-tuned Chinese Alpaca appends an extra padding token, meaning its serving stack must account for a vocabulary size that differs from the base Chinese LLaMA tokenizer. Recording these structural details prevents errors during adapter reuse, checkpoint merging, perplexity comparisons, and regression tests that mix original English prompts with new Chinese prompts.
 
-Chinese adaptation illustrates the tradeoff. Chinese LLaMA and Alpaca-style work added Chinese text encoding, secondary pretraining, and Chinese instruction tuning to make LLaMA-family models more useful for Chinese users \cite{cui2023efficient}. The lesson is not that every language needs a separate model. The lesson is that language coverage is a full pipeline: tokenizer fertility, corpus selection, continued pretraining, instruction data, safety examples, and evaluation all matter.
+Chinese adaptation highlights the necessary trade-offs. Projects like Chinese LLaMA combined encoding changes, secondary pretraining, and instruction tuning to improve usability~\cite{cui2023efficient}. This does not imply every language requires a distinct model. Instead, recognize that language coverage depends on a full pipeline including tokenizer design, corpus selection, and safety testing.
 
-Baichuan 2 shows the train-from-scratch version of the same lesson. Instead of extending an English-heavy checkpoint, it trains multilingual 7B and 13B models on a 2.6-trillion-token mixture and designs the tokenizer for Chinese, English, code, academic text, and numeric data from the beginning \cite{yang2023baichuan2}. This can produce stronger language and domain coverage, but it is much more expensive than adaptation. A release claim should therefore distinguish tokenizer extension, continued pretraining, and full multilingual pretraining: they solve related problems at very different cost, compatibility, and governance levels.
+Baichuan 2 demonstrates the benefits of training a multilingual model from scratch. Rather than extending an English-centric checkpoint, the team trained on a massive, diverse mixture of languages and code~\cite{yang2023baichuan2}. This yields stronger coverage across domains but requires significantly more resources. Clearly distinguish between tokenizer extension, continued pretraining, and full multilingual pretraining, as these strategies solve different problems with varying costs and operational burdens.
 
-Multilingual evaluation must be slice-based. A single averaged score can hide a model that improves simplified Chinese but degrades English, improves news text but fails colloquial dialogue, or answers in the wrong language. Evaluation should include target-language perplexity, instruction following, translation or cross-lingual transfer where relevant, code-switching, culturally specific references, and safety examples written by native speakers.
+Evaluate multilingual models by slicing performance data. Aggregated scores can obscure poor results in specific languages, text types, or colloquial contexts. Include perplexity, instruction following, and cross-lingual transfer in your tests. Also verify performance on culturally specific references and safety tasks designed by native speakers.
 
 \section{Continual Pretraining}
 \index{continual pretraining}\index{replay data}\index{catastrophic forgetting}
 \label{sec:continual-pretraining}
 
-Continual pretraining, also called domain-adaptive pretraining when the corpus is domain-specific, continues the language-model objective on new unlabeled text. It is useful when the domain has stable terminology, discourse patterns, and public factual regularities. ``Do not stop pretraining'' showed that continuing pretraining on domain and task-related text can improve downstream performance for domain tasks \cite{gururangan2020dont}. The same idea scales to modern decoder models, but the risks scale too.
+Continual pretraining, which researchers also call domain-adaptive pretraining when using a specialized corpus, applies the standard language-modeling objective to new unlabeled text. This approach works best when the target domain exhibits stable terminology, consistent discourse patterns, and public factual regularities. Early empirical studies demonstrated that continuing pretraining on domain-specific and task-relevant text improves downstream task performance within that domain~\cite{gururangan2020dont}. Modern autoregressive decoder models benefit from the same mechanism at larger scales, although the risks of catastrophic forgetting and data memorization also grow proportionally.
 
-A common objective mixes domain data with replay data from the general distribution:
+One way to retain general examples during continued pretraining is to draw a proportion $\lambda$ of the training distribution from the domain and the rest from a replay collection. With both terms reduced over comparable units, the objective becomes
 \begin{equation}
   \mathcal{L}_{\mathrm{CPT}}(\theta)
   = \lambda \mathbb{E}_{x\sim \mathcal{D}_{\mathrm{domain}}}
@@ -97,78 +86,87 @@ A common objective mixes domain data with replay data from the general distribut
     [-\log p_{\theta}(x)].
   \label{eq:cpt-mixture}
 \end{equation}
-The replay term reduces forgetting. Without it, a narrow corpus can make the model better at local terminology while degrading general language quality, multilingual coverage, or safety behavior. The mixture coefficient $\lambda$, learning rate, number of tokens, and deduplication policy are central hyperparameters.
+The coefficient $\lambda$ controls the trade-off only under the stated reduction. If domain sequences are much longer than replay sequences and the loader draws documents uniformly, the share of supervised tokens can differ sharply from the document share. Log realized counts from both sources. Replay provides opportunities to preserve earlier behavior, but the result still needs an independent regression test.
 
-Continual pretraining should not be used to inject private or rapidly changing facts unless there is a strong reason to memorize them into weights. Weight updates are hard to audit, hard to revoke, and hard to access-control. Retrieval is usually better for internal policies, customer records, current prices, medical guidelines that update, or legal documents that differ by jurisdiction. Continual pretraining is better suited to stable public corpora such as scientific literature, code conventions, patent language, or target-language web text whose licensing has been reviewed.
+Practitioners should avoid using continual pretraining to inject private records or rapidly changing facts unless a specific deployment constraint requires memorizing them directly into model weights. Parametric updates resist auditing, prevent selective revocation, and bypass granular access controls. Retrieval systems handle internal company policies, customer records, live pricing tables, evolving medical guidelines, and jurisdiction-specific legal statutes much more reliably. Continual pretraining fits stable public corpora such as peer-reviewed scientific literature, software code conventions, patent filings, and target-language web text with verified licensing.
 
-Biomedical models illustrate both value and caution. BioGPT used large-scale biomedical literature to train a generative model specialized for biomedical text generation and mining \cite{luo2022biogpt}. Such specialization can improve terminology and task performance, but it does not by itself make the model clinically safe. Biomedical language competence is different from validated medical decision support.
+Biomedical models demonstrate both the potential and limitations of domain specialization. BioGPT trained on large scientific corpora to assist with biomedical text generation~\cite{luo2022biogpt}. While this improves terminology, it does not substitute for clinically validated medical decision support systems. Distinguish linguistic competence from medical safety.
 
-Medical fine-tuning demos make the same point in pipeline form. One stage may use encyclopedia and textbook text for continued pretraining, another may use doctor-patient dialogues for SFT, and a reward-model stage may compare a human doctor answer against a model-generated answer. These are not interchangeable data sources. The report should state which source feeds each stage, whether examples were split by document, patient case, time, or only by random row, and whether adjacent chunks from the same textbook or dialogue can appear on both sides of the split. A random 5 percent validation split is useful for debugging loss, but it is weak evidence for deployment generalization in medicine.
+Multi-stage medical fine-tuning pipelines demonstrate why data provenance requires strict tracking across training phases. A typical pipeline might consume encyclopedia articles and medical textbooks during continual pretraining, process doctor-patient dialogues during supervised fine-tuning, and compare human physician responses against model drafts during reward modeling. Because these datasets serve distinct statistical purposes, engineers cannot treat them as interchangeable text sources. Technical documentation must specify which corpus feeds each stage, clarify whether engineers partitioned examples by source document, patient case, timestamp, or random row index, and verify whether adjacent chunks from a single textbook or dialogue cross the partition boundary. While a random 5 percent validation split helps monitor training loss curves, it offers weak evidence that a medical system will generalize safely during clinical deployment.
 
 \section{Supervised Domain Tuning}
 \index{domain tuning}\index{task data}\index{label quality}
 \label{sec:supervised-domain-tuning}
 
-SFT or PEFT is appropriate when the missing capability is a task interface rather than broad language modeling. A customer-support assistant may need to follow a ticket triage format. A writing assistant for a fictional world may need to continue in a specific voice. An enterprise assistant may need to output a strict JSON object. A database assistant may need to map natural-language questions to SQL. These are supervised behaviors.
+Supervised fine-tuning or parameter-efficient fine-tuning suits scenarios where the base model lacks a specific task interface rather than foundational language comprehension. For instance, a customer-support assistant must format outputs according to an internal ticket-triage template. A creative-writing assistant set in a fictional universe must maintain a distinct narrative voice across chapters. Similarly, an enterprise integration assistant must emit valid JSON objects, while a database assistant must translate natural-language questions into executable SQL queries. All of these capabilities represent targeted supervised behaviors.
 
-The training examples should separate three things: domain context, user request, and expected response. A useful schema for a writing task might contain a short memory summary, recent text, and the next passage. A useful schema for QA might contain question, evidence, and answer. A useful schema for NL2SQL contains the natural-language question, the database schema, optional foreign-key information, and the target SQL. Collapsing all fields into a raw string may work for a demo, but it hides the contract from preprocessing, validation, and evaluation.
+Training examples for supervised adaptation must cleanly separate domain context, the user request, and the expected target response. For a narrative writing task, an explicit data schema might store a brief memory summary, the preceding passage, and the target continuation. For extractive question answering, the schema typically separates the user question, the retrieved evidence passages, and the reference answer. For natural-language-to-SQL generation, the record contains the user question, the target database schema, optional foreign-key constraints, and the ground-truth SQL statement. Concatenating all fields into an unstructured raw string early in the pipeline may suffice for a quick prototype, yet doing so obscures the data contract during preprocessing, schema validation, and automated evaluation.
 
-Field semantics deserve their own audit. Preference datasets often contain names such as \texttt{response\_chosen} and \texttt{response\_rejected}; SFT datasets often contain only a target answer. Accidentally using the rejected response as the SFT demonstration trains the model toward behavior that the later reward model is supposed to penalize. A domain tuning run should therefore include a small rendered-sample check for every stage: pretraining text, SFT prompt-answer string, reward-model chosen/rejected pair, and PPO query template.
+Dataset field semantics require an explicit verification audit before training begins. Preference datasets frequently label columns with identifiers such as \texttt{response\_chosen} and \texttt{response\_rejected}, whereas supervised fine-tuning datasets usually provide a single reference target. If a data loader inadvertently selects the rejected response as the supervised target demonstration, fine-tuning actively pushes the model toward behaviors that the subsequent reward model penalizes. Consequently, every domain adaptation run should inspect rendered text samples at each pipeline boundary, checking raw pretraining chunks, formatted supervised prompt-answer strings, paired reward-model comparisons, and reinforcement-learning query templates.
 
-PEFT is often the first adaptation method for supervised domain tuning because it is cheap to reverse and compare. LoRA can adapt a base model to a schema format or domain style while storing only adapter weights \cite{hu2021lora}. QLoRA can make the same experiment feasible under tighter hardware limits \cite{dettmers2023qlora}. The danger is false confidence: a small adapter can overfit a small domain set and appear fluent while failing on unseen entities, new schemas, or adversarial wording.
+Engineers frequently select parameter-efficient fine-tuning as their baseline method for supervised domain adaptation because low-rank updates cost little to store, revert, and compare across experiments. Specifically, LoRA adapts a frozen base model to a new output schema or domain writing style while saving only compact adapter matrices~\cite{hu2021lora}. QLoRA brings these same adaptation runs within reach of constrained GPU memory budgets through quantized base weights~\cite{dettmers2023qlora}. However, low training costs can breed false confidence during evaluation, because a low-rank adapter easily overfits a small domain dataset and produces fluent prose while failing on unseen named entities, unfamiliar schemas, or adversarial user phrasing.
 
-Data splits must represent deployment. Randomly splitting examples in a domain dataset can leak entities, templates, or schemas. For an internal support assistant, split by customer or time. For a code assistant, split by repository. For fiction continuation, split by work or chapter. For NL2SQL, split by database when the deployment will see new schemas. The evaluation split should test the generalization claim the model is supposed to satisfy.
+Evaluation partitions must mirror the exact conditions of production deployment. Applying a uniform random split across a domain dataset often leaks recurring named entities, prompt templates, or underlying database structures between training and test sets. When building an internal support assistant, engineers should partition records by customer account or chronological cutoff. For a code-generation assistant, splits should follow repository boundaries, while fiction-continuation benchmarks should divide data by distinct literary works or chapters. Similarly, natural-language-to-SQL benchmarks must partition examples by database whenever the deployed system expects to encounter unseen schemas, ensuring that the test metric directly evaluates the intended generalization claim.
 
 \section{Structured Tasks: NL2SQL}
 \index{NL2SQL}\index{schema linking}\index{execution accuracy}
 \label{sec:nl2sql}
 
-Natural-language-to-SQL tasks expose the difference between fluent text and executable meaning. Given a question $q$ and schema $S$, the model emits a SQL query $y$:
+A database offers an unusually sharp test of what an adapted system has learned. The same natural-language question can require different joins under different schemas. Let $q$ be the question, $S$ the schema and $\tau$ the serialization presented to the model. The model generates a query $y$ according to
 \begin{equation}
   y \sim p_{\theta}(\cdot \mid \tau(q,S)).
   \label{eq:nl2sql-generation}
 \end{equation}
-The answer is correct only if the query is syntactically valid, refers to the right tables and columns, respects SQL dialect, and returns the intended result. Spider made cross-domain text-to-SQL evaluation important by splitting across databases and requiring generalization to unseen schemas \cite{yu2018spider}.
+The Spider benchmark emphasizes generalization across databases~\cite{yu2018spider}. A grammatical query can still use the wrong join or date. Evaluate the selected tables, columns and relationships as well as the returned values. This separates a schema interpretation problem from a formatting error.
 
-Schema serialization is part of the model interface. A prompt that lists only table names is different from one that includes columns, types, primary keys, foreign keys, and example rows. Normalizing table names can help a model learn structural patterns instead of memorizing arbitrary identifiers, but it can also hide entity-linking difficulty. The preprocessing choice should match the intended evaluation. If deployment requires real table names, the model or postprocessor must recover them reliably.
+A schema with two date columns makes a useful challenge. An order has both a placement date and a shipment date. Ask how many orders shipped in May, and provide descriptions of both columns. Next vary the column names while retaining their descriptions. A system that relies on a familiar spelling may select the placement date even when the schema is unambiguous.
 
-Evaluation should include exact string match only as a diagnostic. SQL has many equivalent surface forms. Execution accuracy, where the predicted query is run against a database and compared to the expected result, is often more meaningful. It is still imperfect: two wrong queries can return the same result on a small database, and unsafe queries should not be executed outside a sandbox. A robust NL2SQL evaluation includes parse validity, execution accuracy, schema-linking accuracy, latency, and manual review of a sample of failures.
+Compare results on a small, authorized test database. If every order ships on the day it was placed, both queries return the same count. Add a fictional order placed in April and shipped in May. The two answers now differ. Exact string comparison would reject many equivalent queries, and execution against the original database would accept the wrong one. A discriminating fixture addresses both problems.
 
-For production, an NL2SQL model is usually part of a guarded system. The system can restrict SQL to read-only statements, require a query planner or parser check, ask for clarification when the question underspecifies a join, and show the generated query before execution. Fine-tuning the model is only one layer of safety.
+In Figure~\ref{fig:date-fixture}, orders A and B alone cannot distinguish the two filters. Each date falls in the same month as its partner. Only order C crosses the boundary. The expected result for May shipments changes from one to two, while the count of May placements stays at one.
+
+\begin{figure}[htbp]
+\centering
+\FigDates
+\Description{Order A starts and ends in April. Order B starts and ends in May. Order C starts in April and ships in May.}
+\caption{Three fictional orders distinguish two plausible queries. The third record is the smallest addition that exposes a filter on the wrong date.}\label{fig:date-fixture}
+\end{figure}
+
+Production deployments rarely expose a standalone NL2SQL model directly to an operational database, embedding it instead within a multi-layered defensive architecture. Surrounding software guards restrict database permissions to read-only queries, validate generated statements through a deterministic parser and query planner, prompt the user for clarification whenever an ambiguous request underspecifies a table join, and display the compiled SQL text for user confirmation prior to execution. Within such an architecture, supervised model fine-tuning constitutes just one component of operational safety.
 
 \section{Retrieval Versus Weight Updates}
 \index{retrieval-augmented generation}\index{weight update}\index{freshness}
 \label{sec:retrieval-versus-updates}
 
-Retrieval-augmented generation and fine-tuning solve different problems. Retrieval supplies evidence at inference time; fine-tuning changes behavior stored in parameters. If the knowledge is fresh, private, user-specific, or legally sensitive, retrieval is usually the safer first step. If the behavior is a stable output pattern or the domain language is broadly missing, fine-tuning may be appropriate. If both are missing, combine them: retrieve evidence and fine-tune the model to use evidence faithfully.
+Retrieval-augmented generation and parametric fine-tuning address fundamentally distinct system deficiencies. Retrieval injects explicit external evidence into the prompt at inference time, whereas fine-tuning modifies persistent behavioral patterns encoded within model weights. Whenever target knowledge updates frequently, contains private records, varies per user, or carries legal compliance obligations, retrieval augmentation offers a safer and more controllable starting point. Conversely, when the base model lacks a consistent output structure or struggles to parse specialized domain vocabulary altogether, parametric fine-tuning becomes appropriate. Complex enterprise tasks often require combining both techniques by retrieving authoritative documents at runtime and fine-tuning the generator to cite and synthesize that evidence faithfully.
 
-A medical-style QA system is a useful example. The knowledge base can store prior cases, guidelines, or approved documents; a retriever finds relevant evidence; a reranker improves precision; and the generator drafts a response conditioned on the selected evidence. This architecture can update the knowledge base without retraining the model, and it can log which evidence was shown. It also introduces new failure modes: the retriever can miss relevant passages, the reranker can prefer superficially similar but clinically different cases, and the generator can overstate conclusions. Chapter~\ref{ch:retrieval-tools-agents} studies these retrieval failures in detail.
+Clinical question-answering architectures illustrate how retrieval and generation interact in practice. In such a pipeline, a curated knowledge base indexes historical patient cases, clinical guidelines, and approved reference manuals, allowing a dense retriever to fetch candidate passages, a cross-encoder reranker to filter for high precision, and a language model to draft an answer grounded in the surviving evidence. This modular design allows administrators to update clinical documents immediately without retraining neural weights, while producing an explicit audit log of the exact passages presented during generation. Nevertheless, modularity introduces distinct component failure modes because the retriever can overlook critical guidelines, the reranker can favor lexical overlap over decisive clinical distinctions, and the generator can extrapolate beyond the supplied text. Chapter~\ref{ch:retrieval-tools-agents} analyzes these retrieval pipeline failures and their mitigation strategies in detail.
 
-Fine-tuning on retrieved answers can improve style and evidence use, but it should not train the model to invent citations. The target answer should be traceable to evidence, and examples without adequate evidence should teach abstention or clarification. In high-stakes settings, a fluent answer without evidence is a failure even if it sounds domain-specific.
+Train models to use retrieved content, but discourage the invention of sources. If relevant information is unavailable, the model should indicate that it cannot provide a response. In critical domains, a fluent answer is worthless if it lacks verifiable support.
 
 \section{Safety and Governance in Domains}
 \index{privacy}\index{data residency}\index{audit log}\index{domain safety}
 \label{sec:domain-safety-governance}
 
-Domain adaptation often moves a model closer to consequential decisions. Medical, legal, financial, educational, and enterprise systems require stricter governance than general chat. The first question is scope: what is the model allowed to do, and what must remain with a qualified human or an external system? The second question is evidence: what sources can the model rely on, and how are they updated? The third question is accountability: what logs, audits, and rollback paths exist when the system fails?
+Adapting a language model to a specialized domain frequently places its outputs near consequential real-world decisions. Consequently, medical, legal, financial, educational, and enterprise deployments demand much stricter operational governance than open-ended conversational assistants. System architects must first define functional scope by specifying which actions the model may automate and which judgments must remain with a credentialed human professional or deterministic software rule. Architects must next establish evidence rules that dictate which authoritative sources the model may consult and how maintainers verify and refresh those repositories over time. Finally, deployments require clear operational accountability backed by immutable interaction logs, periodic compliance audits, and rapid checkpoint rollback mechanisms whenever an adapted model fails in production.
 
-Safety data should be domain-specific. A medical assistant needs examples that distinguish general health education from diagnosis, triage, emergency advice, dosage calculation, and clinician-facing summarization. A legal assistant needs jurisdiction, uncertainty, and non-attorney boundaries. A financial assistant needs suitability constraints and disclosure. Generic refusal data is not enough because domain risk often depends on subtle context.
+Use domain-specific data for safety training. A medical assistant requires examples that distinguish triage from diagnosis or emergency advice. Generic safety protocols often fail because domain-specific risks depend on nuance. Tailor your safety datasets to address the specific responsibilities of your target domain.
 
-Privacy is also central. A domain corpus may contain personal data, trade secrets, unreleased product plans, or copyrighted material. Deduplication and de-identification reduce risk but do not eliminate it. If private facts need to be revocable, retrieval with access controls is preferable to weight updates. If adaptation uses private examples, membership-inference and memorization checks should be part of release evaluation.
+Privacy is a primary constraint. Domain corpora often contain trade secrets or personal information. Use de-identification techniques, but prioritize retrieval with strict access controls over weight updates when dealing with revocable private facts. Include membership-inference tests in your evaluation to monitor for memorization of sensitive data.
 
 \section{Evaluation Under Domain Shift}
 \index{domain shift}\index{temporal validation}\index{subgroup evaluation}
 \label{sec:domain-shift-evaluation}
 
-Domain adaptation should be evaluated by slices, not only by averages. A good report includes in-domain and out-of-domain metrics, pre-adaptation and post-adaptation comparisons, and failure analysis by entity type, language, length, source, and date. For language adaptation, report token fertility and target-language task quality. For structured tasks, report validity and execution. For retrieval-grounded tasks, report retrieval recall separately from answer quality. For high-stakes tasks, include expert review and abstention quality.
+Use slice-based evaluation rather than aggregate metrics. Include results for both in-domain and out-of-domain sets, broken down by entity type, source, and date. For language tasks, verify token fertility and task performance. For structured tasks, check validity and execution results. For grounded tasks, measure retrieval recall alongside output quality. Always include expert review for high-stakes domains.
 
-Contamination is a special concern. Domain benchmarks are often small and public. A model can memorize task templates or examples during continued pretraining or synthetic-data generation, especially when the same benchmark is used repeatedly to tune prompts and adapters. Evaluation sets should be held out before adaptation begins, and their overlap with training data should be checked by exact match, near-duplicate search, and task-specific leakage tests \cite{xu2024benchmark}.
+Benchmark contamination poses a distinct risk in domain adaptation. Domain benchmarks are often small and publicly accessible. A model can memorize task templates or test examples during continued pretraining or synthetic data generation, particularly when developers use the same benchmark repeatedly to tune prompts and adapters. Practitioners must hold out evaluation sets before adaptation begins. They must also audit overlap with training corpora through exact matching, near-duplicate search, and task-specific leakage tests~\cite{xu2024benchmark}.
 
-The final question is operational: does adaptation improve the deployed workflow? A model that raises an NL2SQL benchmark by two points but produces unsafe queries is worse. A model that sounds more medical but cites no evidence is worse. A model that improves Chinese chat but doubles context cost because of tokenization may be uneconomical. Adaptation is successful only when model quality, systems cost, safety, and governance improve together.
+The final evaluation question is operational and asks whether adaptation improves the deployed workflow. A model that raises an NL2SQL benchmark by two points while producing unsafe queries degrades the system. A model that adopts medical terminology while citing no clinical evidence reduces reliability. A model that improves Chinese chat quality while doubling context cost through tokenization overhead may prove uneconomical. Adaptation succeeds only when model quality, systems cost, operational safety, and governance improve together.
 
-Stage-by-stage smoke tests are part of this evaluation. If a continued-pretraining checkpoint answers a simple medical prompt with multilingual gibberish, repeated fragments, or broken special tokens, the next SFT or RLHF stage may hide the failure rather than fix it. Such outputs usually point to tokenizer mismatch, too little or too narrow training, an adapter/base merge problem, or an unstable generation configuration. The correct response is to debug the stage boundary before interpreting later reward or chat examples.
+Stage-by-stage smoke tests support this operational evaluation. Suppose a continued-pretraining checkpoint answers a simple medical prompt with multilingual gibberish, repeated fragments, or broken special tokens. Subsequent SFT or RLHF stages may conceal this failure without fixing the underlying defect. Such degraded outputs typically stem from a tokenizer mismatch, insufficient or overly narrow training data, an adapter-to-base weight merge error, or an unstable generation configuration. Engineers must debug the stage boundary before they interpret downstream reward scores or chat examples.
 
-This can be written as a release criterion rather than a slogan. Let $\Delta Q$ be the measured task-quality gain, $\Delta C$ the added cost, $\Delta R$ the added risk estimate, and $\Delta G$ the governance burden created by data, licensing, monitoring, or rollback. A domain release should be justified only when
+For interventions that already satisfy the nonnegotiable constraints on use, a team can make its preferences explicit. Let $\Delta Q$ be the quality gain, $\Delta C$ the extra cost, $\Delta R$ the change in residual risk and $\Delta G$ the extra review and maintenance burden. With positive weights converting the last three terms into quality units, one possible decision rule is
 \[
   U_{\mathrm{adapt}}
   =
@@ -181,30 +179,30 @@ This can be written as a release criterion rather than a slogan. Let $\Delta Q$ 
   \lambda_G \Delta G
   > 0
 \]
-under weights chosen before the experiment. The equation is deliberately simple: it forces the team to admit that a benchmark gain is not enough when the adapted system is slower, harder to audit, or more dangerous.
+The weights are judgments, not learned constants. Compare the alternatives under a plausible range of weights. If their ordering reverses after a small change, report that sensitivity. A mandatory restriction on data use or access is an eligibility condition and cannot be traded for a higher task score in this expression.
 
 \section{Key Terms}
 \label{sec:domain-key-terms}
 
 \begin{description}
-\item[Continual pretraining] Continuing the language-model objective from a pretrained checkpoint on additional corpora.
-\item[Domain-adaptive pretraining] Continual pretraining focused on a target domain such as biomedical papers, legal documents, or code.
-\item[Token fertility] The number of tokenizer tokens needed per language or domain unit, used as a diagnostic for tokenizer coverage.
-\item[Vocabulary extension] Adding target-language or domain tokens while resizing embeddings and output heads so a pretrained checkpoint can encode the new units.
-\item[Schema linking] The process of connecting words in a natural-language query to database tables, columns, and values.
-\item[Execution accuracy] The fraction of generated programs or SQL queries that return the expected result when executed in a controlled environment.
-\item[Replay data] General-distribution data mixed into continual pretraining to reduce forgetting.
+\item[Continual pretraining] The process of extending the training of a foundation model on new corpora using the standard pretraining objective.
+\item[Domain-adaptive pretraining] A form of continual pretraining focused on corpora specific to a field like law, medicine, or programming.
+\item[Token fertility] A metric measuring the ratio of tokens to language units, indicating how efficiently a tokenizer represents specific text.
+\item[Vocabulary extension] The process of adding new tokens to an existing model tokenizer and resizing the embedding layer and output head.
+\item[Schema linking] Connecting natural-language input terms to the corresponding tables, columns, or values within a target database structure.
+\item[Execution accuracy] A metric defined as the proportion of generated programs that produce the correct result when run against a test database.
+\item[Replay data] General-purpose text mixed with domain data during training to prevent the model from forgetting previously learned language distributions.
 \end{description}
 
 \section{Exercises}
 \label{sec:domain-exercises}
 
 \begin{enumerate}
-\item Compute token fertility for 100 English sentences and 100 target-language sentences under the same tokenizer. Interpret the result as a cost and modeling diagnostic.
-\item Design a vocabulary-extension experiment for Chinese or another target language. Specify tokenizer training data, new-token initialization, replay data, and compatibility tests for old prompts and adapters.
-\item Design a continual-pretraining mixture for a legal-domain model. Specify domain sources, replay sources, deduplication rules, and three regression tests.
-\item Build an NL2SQL evaluation plan for a new database. Include schema split, prompt serialization, parse validity, execution accuracy, and sandboxing rules.
-\item Compare retrieval-only, LoRA-only, and retrieval-plus-LoRA baselines on a small domain QA set. Report retrieval recall separately from answer correctness.
-\item Write three domain safety examples for a medical assistant: an allowed education question, a question requiring urgent referral, and a request the assistant should refuse or redirect.
-\item A model improves in-domain perplexity after continual pretraining but gets worse at general instruction following. Propose two data-level causes and two training-level causes.
+\item Calculate the token fertility for one hundred English sentences and one hundred target-language sentences. Compare these values to determine if the tokenizer introduces significant computational costs or semantic coverage issues.
+\item Design an experiment to expand a model's vocabulary for a new language. Define your training data, initialization strategy for new embeddings, replay data mixture, and tests to ensure compatibility with original prompts.
+\item Create a data mixture plan for training a legal-domain model. List your domain sources, replay data, deduplication strategies, and three specific regression tests to ensure the model maintains its general reasoning capabilities.
+\item Outline an evaluation strategy for an NL2SQL assistant. Include methods for schema partitioning, prompt formatting, validating parse correctness, measuring execution accuracy, and setting up an isolated sandbox for query testing.
+\item Compare three adaptation baselines---retrieval, LoRA, and combined retrieval-LoRA---on a small domain-specific dataset. Report the recall for the retriever and the correctness of the generated answers as distinct performance metrics for your study.
+\item Create three safety examples for a medical assistant: one question seeking general health information, one question necessitating a professional referral, and one malicious request the model should refuse or redirect.
+\item\label{ex:guided-11} A model shows improved perplexity after continued pretraining but struggles with basic instruction following. Identify two potential causes related to your data selection and two causes related to your training objectives.~\hyperref[sol:guided-11]{\textcolor{Sea}{\textit{Solution}}}.
 \end{enumerate}

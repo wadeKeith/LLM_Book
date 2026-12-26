@@ -187,7 +187,7 @@ def chinese_chapter_blocks() -> list[tuple[str, str]]:
     blocks: list[tuple[str, str]] = []
     for index, match in enumerate(chapters):
         title = match.group(1)
-        if title.startswith("附录"):
+        if match.start() >= text.index(r"\appendix"):
             continue
         next_match = chapters[index + 1] if index + 1 < len(chapters) else None
         block = text[match.start() : next_match.start() if next_match else len(text)]

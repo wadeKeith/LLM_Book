@@ -95,7 +95,7 @@ def english_metrics(path: Path) -> EnglishChapterMetrics:
 def chinese_metrics() -> list[ChineseChapterMetrics]:
     text = strip_tex_comments(ZH_ROOT.read_text(encoding="utf-8"))
     chapters = list(ZH_CHAPTER_RE.finditer(text))
-    content = [match for match in chapters if not match.group(1).startswith("附录")]
+    content = [match for match in chapters if match.start() < text.index(r"\appendix")]
     metrics: list[ChineseChapterMetrics] = []
 
     for number, match in enumerate(content, start=1):

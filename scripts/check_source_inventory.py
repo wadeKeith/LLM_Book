@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_ROOT = Path(os.environ.get("SOURCE_ROOT", ROOT.parent)).resolve()
+SOURCE_ROOT = Path(os.environ.get("SOURCE_ROOT", ROOT.parent / "LLM-learn" / "Reference")).resolve()
 SOURCE_NOTE = ROOT / "notes" / "source_inventory.md"
 PROVENANCE_SUFFIXES = {".ipynb", ".md", ".py", ".rst", ".tex", ".txt"}
 PROVENANCE_MAX_SOURCE_BYTES = int(os.environ.get("PROVENANCE_MAX_SOURCE_BYTES", "5000000"))

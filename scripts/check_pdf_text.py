@@ -104,7 +104,7 @@ def chinese_chapter_titles() -> tuple[str, ...]:
     titles = [
         source_title_to_pdf_text(match.group(1))
         for match in CHAPTER_RE.finditer(text)
-        if not match.group(1).startswith("附录")
+        if match.start() < text.index(r"\appendix")
     ]
     return tuple(titles)
 
@@ -131,7 +131,7 @@ ENGLISH = PdfSpec(
         MarkerSpec("ethics note", "Declarations, Provenance, and Responsible Use"),
         MarkerSpec("contents", "Contents"),
         *chapter_markers("English", ENGLISH_CHAPTER_TITLES),
-        MarkerSpec("appendix", "Appendix: Reproducibility and Notation", min_occurrences=2),
+        MarkerSpec("appendix", "Notation, Experiment Records and Solutions", min_occurrences=2),
         MarkerSpec("glossary", "Glossary", min_occurrences=2),
         MarkerSpec("references", "References", min_occurrences=2),
         MarkerSpec("index", "Index", min_occurrences=2),
@@ -142,7 +142,7 @@ ENGLISH = PdfSpec(
         OrderedMarker("Declarations, Provenance, and Responsible Use"),
         OrderedMarker("Contents", occurrence="last"),
         *(OrderedMarker(title, occurrence="after_previous") for title in ENGLISH_CHAPTER_TITLES),
-        OrderedMarker("Appendix: Reproducibility and Notation", occurrence="after_previous"),
+        OrderedMarker("Notation, Experiment Records and Solutions", occurrence="after_previous"),
         OrderedMarker("Glossary", occurrence="after_previous"),
         OrderedMarker("References", occurrence="after_previous"),
         OrderedMarker("Index", occurrence="after_previous"),
@@ -160,7 +160,7 @@ CHINESE = PdfSpec(
         MarkerSpec("ethics note", "伦理与来源说明"),
         MarkerSpec("contents", "目录"),
         *chapter_markers("Chinese", CHINESE_CHAPTER_TITLES),
-        MarkerSpec("appendix", "附录 A 附录：记号、实验记录与术语", min_occurrences=2),
+        MarkerSpec("appendix", "附录 A 记号、实验记录、解答与术语", min_occurrences=2),
         MarkerSpec("glossary", "术语表", min_occurrences=2),
         MarkerSpec("references", "参考文献", min_occurrences=2),
     ),
@@ -171,7 +171,7 @@ CHINESE = PdfSpec(
         OrderedMarker("目录"),
         OrderedMarker(CHINESE_CHAPTER_TITLES[0], occurrence="last"),
         *(OrderedMarker(title, occurrence="after_previous") for title in CHINESE_CHAPTER_TITLES[1:]),
-        OrderedMarker("附录 A 附录：记号、实验记录与术语", occurrence="after_previous"),
+        OrderedMarker("附录 A 记号、实验记录、解答与术语", occurrence="after_previous"),
         OrderedMarker("术语表", occurrence="after_previous"),
         OrderedMarker("参考文献", occurrence="after_previous"),
     ),

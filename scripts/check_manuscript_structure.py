@@ -38,7 +38,7 @@ ZH_ROOT_MARKERS = [
     r"\tableofcontents",
     r"\mainmatter",
     r"\appendix",
-    r"\chapter{附录：记号、实验记录与术语}",
+    r"\chapter{记号、实验记录、解答与术语}",
     r"\section{常用记号}",
     r"\section{实验记录清单}",
     r"\section{术语表}",
@@ -133,7 +133,7 @@ def check_root_scaffolding(errors: list[str]) -> None:
     zh_content_chapters = [
         match.start()
         for match in ZH_CHAPTER_RE.finditer(zh_root)
-        if not match.group(1).startswith("附录")
+        if match.group(1) != "记号、实验记录、解答与术语"
     ]
     if min(zh_content_chapters, default=-1) < zh_main or max(zh_content_chapters, default=-1) > zh_appendix:
         errors.append("Chinese root: content chapters must appear between \\mainmatter and \\appendix")
@@ -199,7 +199,7 @@ def check_english_chapters(errors: list[str]) -> None:
 def check_chinese_edition(errors: list[str]) -> None:
     text = strip_tex_comments(ZH_ROOT.read_text(encoding="utf-8"))
     chapters = list(ZH_CHAPTER_RE.finditer(text))
-    non_appendix = [match for match in chapters if not match.group(1).startswith("附录")]
+    non_appendix = [match for match in chapters if match.start() < text.index(r"\appendix")]
 
     if len(non_appendix) != EXPECTED_CHAPTERS:
         errors.append(f"Chinese edition has {len(non_appendix)} numbered content chapters, expected {EXPECTED_CHAPTERS}")

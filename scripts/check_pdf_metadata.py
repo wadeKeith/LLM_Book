@@ -43,9 +43,9 @@ EXPECTATIONS = [
             "multimodal AI",
             "evaluation",
         ),
-        expected_pages=238,
-        min_file_size=887_900,
-        max_file_size=888_000,
+        expected_pages=264,
+        min_file_size=1_147_080,
+        max_file_size=1_147_430,
     ),
     PdfExpectation(
         path=BOOK_DIR / "book_zh.pdf",
@@ -62,9 +62,9 @@ EXPECTATIONS = [
             "多模态",
             "评测",
         ),
-        expected_pages=308,
-        min_file_size=1_593_700,
-        max_file_size=1_593_950,
+        expected_pages=279,
+        min_file_size=1_665_220,
+        max_file_size=1_665_470,
     ),
 ]
 

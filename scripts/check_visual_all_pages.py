@@ -44,14 +44,13 @@ SPECS = (
         label="English PDF",
         path=BOOK_DIR / "book.pdf",
         expected_blank_pages=(
-            2, 4, 6, 16, 18, 26, 36, 38, 76, 92, 106, 136, 138, 178, 194,
+            2, 4, 6, 16, 18, 26, 38, 48, 100, 116, 138, 150, 194, 238, 246,
         ),
     ),
     PdfSpec(
         label="Chinese PDF",
         path=BOOK_DIR / "book_zh.pdf",
         expected_blank_pages=(),
-        expected_low_ink_pages=(2, 18),
     ),
 )
 

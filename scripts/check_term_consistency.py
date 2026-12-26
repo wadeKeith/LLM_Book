@@ -34,6 +34,8 @@ ZH_CHAPTER_RE = re.compile(r"\\chapter\{([^{}]+)\}")
 ZH_KEY_TERMS_MARKER = r"\textbf{关键术语。}"
 ZH_KEY_TERMS_END_MARKERS = (
     r"\textbf{实现要点。}",
+    r"\Needspace{",
+    r"\noindent\textbf{练习。}",
     r"\textbf{练习。}",
     r"\section{",
     r"\chapter{",
@@ -241,7 +243,7 @@ def check_chapter_key_terms(errors: list[str]) -> int:
 def check_chinese_chapter_key_terms(errors: list[str]) -> tuple[int, int, int, int]:
     text = strip_tex_comments(ZH_ROOT.read_text(encoding="utf-8"))
     chapters = list(ZH_CHAPTER_RE.finditer(text))
-    content_chapters = [match for match in chapters if not match.group(1).startswith("附录")]
+    content_chapters = [match for match in chapters if match.start() < text.index(r"\appendix")]
 
     if len(content_chapters) != EXPECTED_CHINESE_CHAPTERS:
         errors.append(
@@ -284,7 +286,10 @@ def check_chinese_chapter_key_terms(errors: list[str]) -> tuple[int, int, int, i
                 f"Chinese chapter {index} key-term paragraph lacks terminal Chinese punctuation"
             )
 
-        items = [item.strip(" \t\n。") for item in paragraph.split("；") if item.strip(" \t\n。")]
+        items = paragraph.split(r"\noindent\textbf{")[1:]
+        for item in items:
+            if not item.strip().endswith("。") or r"\quad " not in item:
+                errors.append(f"Chinese chapter {index} has a malformed term definition: {item}")
         total_items += len(items)
         min_items = len(items) if min_items == 0 else min(min_items, len(items))
 

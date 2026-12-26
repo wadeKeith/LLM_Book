@@ -1,5 +1,7 @@
 # Release Notes
 
+These notes and PDF checksums describe the published June 2026 release. They do not describe the unpublished December working drafts. See `notes/publication_quality_audit.md` for the current build.
+
 Version: 2026.06.14
 Date: 2026-06-14
 

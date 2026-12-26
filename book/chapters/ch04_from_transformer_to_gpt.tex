@@ -1,35 +1,35 @@
 \chapter{From Transformer to GPT}
 \label{ch:from-transformer-to-gpt}
 
-\abstract{This chapter specializes the \transformer into a causal decoder. It covers next-token loss, GPT-style blocks, sampling, repetition control, loss curves, minimal training loops, and efficient attention as used in practical GPT implementations. GPT is best understood as an interface: train by teacher-forced next-token prediction, then use the same conditional distribution for autoregressive generation.}
+\abstract{During training a decoder receives the sentence whose next words it must predict. During generation those words do not yet exist. How can one computation serve both purposes? We follow a short sequence through shifted labels, a causal stack and the vocabulary projection. The same logits then support several ways of choosing a continuation. A numerical example separates the effects of temperature and truncation, and a cache comparison shows which work the decoder can reuse.}
 
-\paragraph{Chapter contract.} The reader should leave this chapter able to assemble a causal decoder stack, connect the training loss to logits and sampling behavior, explain why packing and masking choices change the objective, and separate base-model generation from chat-interface contracts.
+\paragraph{Learning objectives.} By the end of this chapter, you should be able to build the inputs and targets of a GPT decoder, explain why parallel training respects causality, calculate the distribution after truncation, and verify which keys and values are stored just before each generated token.
 
-\section{The Decoder-Only Contract}
+\section{The Decoder-Only Architecture}
 \index{decoder-only Transformer}\index{Transformer!decoder-only}\index{autoregressive generation}
 \label{sec:decoder-only-contract}
 
-A GPT-style model is a stack of masked self-attention blocks trained to predict the next token. The architecture is decoder-only: there is no separate encoder memory, no bidirectional self-attention, and no masked-token objective. For a token sequence $x_{1:T}$, the model defines
+Imagine calling the same decoder with a complete sentence and with its first three tokens. With dropout disabled and identical position IDs, the two runs should give the same next-token distribution at position three. A GPT-style decoder enforces that constraint by masking future positions in every layer. Repeated application of the conditional probability rule gives
 \begin{equation}
   p_{\theta}(x_{1:T}) =
   \prod_{t=1}^{T} p_{\theta}(x_t \mid x_{<t}).
 \end{equation}
-This factorization turns every position into a supervised target and makes arbitrary text usable as self-supervised data. GPT-2 and GPT-3 demonstrated that the same interface can support broad zero-shot and few-shot behavior when scaled over heterogeneous corpora \cite{radford2019language,brown2020language}.
+Because each position predicts the very next token, raw text supplies dense supervision without human annotation. Reports on GPT-2 and GPT-3 showed that scaling this next-token objective across diverse corpora yields broad zero-shot and few-shot task performance~\cite{radford2019language,brown2020language}.
 
-GPT-2 made this interface operational by treating naturally occurring web text as latent multitask data rather than as a set of manually labeled task datasets: translation pairs, summaries, question-answer patterns, and reading-comprehension fragments appear as text. GPT-3 then made the evaluation protocol explicit. Zero-shot, one-shot, and few-shot are inference-time conditioning regimes, not gradient updates. A few-shot result should state the task description, delimiter format, number of demonstrations $K$, how examples are sampled, context-window budget, answer extraction rule, and whether multiple-choice scoring uses raw, length-normalized, or otherwise calibrated likelihoods.
+The GPT-2 study treated raw web pages as implicit multitask demonstrations because translations, summaries, and question-answer pairs naturally occur in prose. The GPT-3 paper formalized how to evaluate such models through conditioning alone. Zero-shot, one-shot, and few-shot prompting steer the fixed next-token distribution through prefix text while all model parameters remain frozen. Any reproducible few-shot benchmark report must specify the task instruction, separator strings, demonstration count $K$, example selection rule, context-window limit, answer parser, and whether candidate scores use raw, length-normalized, or calibrated log-likelihoods.
 
-The training and inference contracts must match. During training, teacher forcing supplies the true prefix $x_{<t}$ for all positions in parallel. During generation, the model receives its own sampled prefix one token at a time. Causal masking is the bridge between the two: it prevents the training computation at position $t$ from seeing targets that will be unavailable during generation.
+Parallel training and sequential generation rely on the same conditional distribution. During training, teacher forcing feeds the ground-truth prefix $x_{<t}$ into the network so every position predicts its successor simultaneously. During generation, the network consumes its own previously sampled tokens one step at a time. A causal attention mask aligns these two regimes by blocking position $t$ from attending to future tokens that do not yet exist at inference time.
 
 \section{Causal Language Modeling}
 \index{causal language modeling}\index{cross entropy}\index{teacher forcing}
 \label{sec:causal-language-modeling}
 
-In implementation, a packed block normally contains $T+1$ token ids. The model input is the first $T$ tokens and the label sequence is shifted by one:
+Training pipelines normally slice a tokenized corpus into contiguous chunks of $T+1$ token identifiers. Feeding the first $T$ tokens into the decoder aligns each output position with a target sequence shifted left by one step, yielding
 \begin{equation}
   \mathrm{input} = x_{1:T}, \qquad
   \mathrm{label} = x_{2:T+1}.
 \end{equation}
-If logits have shape $B \times T \times V$, where $V$ is vocabulary size, the token-level cross-entropy loss is
+At position $t$ in row $b$, the logit vector $z_{b,t}$ predicts the target $y_{b,t}=x_{b,t+1}$. Stacking the vectors yields an array of shape $B\times T\times V$, where $V$ counts vocabulary entries. With a binary loss mask $m$, the token-averaged cross-entropy is
 \begin{equation}
   \mathcal{L}(\theta)
   = -\frac{1}{N_{\mathrm{valid}}}
@@ -39,27 +39,27 @@ If logits have shape $B \times T \times V$, where $V$ is vocabulary size, the to
            {\sum_{v=1}^{V}\exp z_{b,t,v}},
   \label{eq:gpt-cross-entropy}
 \end{equation}
-where $m_{b,t}$ is 1 for valid labels and 0 for ignored labels. Ignored labels are needed for padding, prompt masking in instruction tuning, and occasionally for boundary tokens when documents are packed.
+where $N_{\mathrm{valid}}=\sum_{b,t}m_{b,t}$ must be positive. The formula assumes every $y_{b,t}$ is a valid vocabulary index. If the loader uses a sentinel such as $\texttt{-100}$ for an ignored label, skip the lookup at that position. Multiplication by zero cannot undo an invalid index operation.
 
-Perplexity is $\exp(\mathcal{L})$ when natural logs are used. It is a useful loss-scale diagnostic, but it is not a universal capability metric. Perplexity depends on tokenizer, corpus, context length, and evaluation preprocessing. A character-level model and a BPE model can assign different numbers of targets to the same string; comparing their perplexities without normalization is misleading.
+When cross-entropy uses natural logarithms, perplexity equals $\exp(\mathcal{L})$ and measures the geometric-mean branching factor per predicted token. Lower perplexity indicates tighter probability mass on held-out text, yet the number cannot compare models across different tokenizers. Perplexity varies with vocabulary segmentation, corpus composition, context window, and text normalization. If a character model predicts five targets for a word that a byte-pair encoding (BPE) model compresses into one token, comparing their unnormalized perplexities distorts predictive accuracy.
 
 \paragraph{Implementation note.}
-The most common GPT data bug is an incorrect shift. A quick test is to feed a known sequence such as \texttt{[10, 20, 30, 40]} and inspect one batch. The labels should be \texttt{[20, 30, 40, next]} for a stream sample or \texttt{[20, 30, 40, ignore]} for a bounded sample. If labels equal inputs, the model is being trained as an autoencoder, not a causal language model.
+Use four distinct IDs as a unit test. For the sequence $(7,4,9,2)$ the inputs are $(7,4,9)$ and the targets are $(4,9,2)$. Inspect the first logit row and the label that reaches the loss function. A target of seven signals a missing shift. A target of nine suggests two shifts, often because the data loader and the model each perform one. Checking only tensor sizes misses both mistakes.
 
 \section{A Minimal GPT Block Stack}
 \index{GPT}\index{Transformer block}\index{logits}
 \label{sec:minimal-gpt-block-stack}
 
-A minimal GPT configuration fixes vocabulary size $V$, maximum block size $T_{\max}$, number of layers $L$, number of heads $H$, hidden width $d_{\mathrm{model}}$, dropout, and whether linear and normalization layers use bias terms. The forward pass has five stages:
+Instantiating a minimal GPT decoder requires fixing the vocabulary size $V$, maximum sequence length $T_{\max}$, block depth $L$, attention head count $H$, hidden dimension $d_{\mathrm{model}}$, dropout rate, and whether linear projections and layer normalizations include additive bias vectors. An input batch traverses five sequential operations from token indices to scalar loss.
 \begin{enumerate}
-\item Map token ids to token embeddings and add or apply position information.
-\item Pass the residual stream through $L$ causal decoder blocks.
-\item Normalize the final hidden states.
-\item Project hidden states to vocabulary logits.
-\item Compute cross-entropy loss if labels are supplied.
+\item Look up token vectors in an embedding table and inject positional information.
+\item Update the hidden state across $L$ sequential causal attention and MLP blocks.
+\item Apply a final normalization layer to the output hidden states.
+\item Multiply the normalized states by the unembedding matrix to produce vocabulary logits at each position.
+\item Evaluate masked cross-entropy between position-$t$ logits and position-$(t+1)$ labels whenever targets are provided.
 \end{enumerate}
 
-GPT-style blocks commonly use pre-normalization:
+Modern GPT implementations place layer normalization on each sublayer input rather than on the residual sum, computing
 \begin{align}
   h^{(\ell+\frac{1}{2})}
     &= h^{(\ell)}
@@ -68,64 +68,72 @@ GPT-style blocks commonly use pre-normalization:
     &= h^{(\ell+\frac{1}{2})}
        + \mathrm{MLP}(\mathrm{Norm}(h^{(\ell+\frac{1}{2})})).
 \end{align}
-The attention sublayer uses a causal mask; the MLP sublayer is tokenwise; residual additions preserve shape. Weight tying often reuses the token embedding matrix as the output projection matrix, reducing parameters and making input and output token spaces share representations.
+Within each block, self-attention enforces a triangular causal mask, the multilayer perceptron (MLP) transforms each token vector independently, and residual additions preserve tensor dimensions. Many decoders tie weights by reusing the input token embedding matrix as the final output projection, cutting parameter count while anchoring input representations and output logits in a shared vector space.
 
-A nanoGPT-style implementation makes these contracts explicit in a few hundred lines of code \cite{karpathy2022nanogpt}. The model keeps learned token embeddings and learned absolute position embeddings, ties the token embedding matrix to the language-model head, and often pads the vocabulary size to a hardware-friendly multiple even though GPT-2 checkpoints themselves use 50,257 tokens. When importing GPT-2 weights from a library that represents projections as Conv1D-style matrices, several attention and MLP weights must be transposed before assignment. The residual projection weights are also initialized with a smaller standard deviation, approximately $0.02/\sqrt{2L}$, so residual streams do not grow too quickly with depth.
+The nanoGPT implementation offers a compact example~\cite{karpathy2022nanogpt}. It ties the token embedding to the output head and uses learned absolute position vectors. The GPT-2 vocabulary has 50,257 entries. An implementation may allocate additional rows to align matrix dimensions, so check that sampling cannot return an ID the tokenizer cannot decode. When importing weights, a projection stored with the input dimension first may require a transpose. Compare a fixed forward pass after conversion. Even a square matrix can be loaded backward without a shape error.
 
-Optimizer grouping is part of the implementation recipe. Weight decay is usually applied to large matrix weights but not to biases or normalization scale parameters. AdamW, learning-rate warmup, cosine decay, gradient clipping, mixed precision, checkpointing, and distributed data parallelism belong to the training system rather than the mathematical block, but they determine whether the block can be trained reliably. Chapter~\ref{ch:optimization-pretraining} returns to those details.
+Initialization is a separate operation. For a new stack of $L$ blocks, nanoGPT scales the initial standard deviation of certain residual projections to $0.02/\sqrt{2L}$. Loading a trained checkpoint should preserve its learned projections.
 
-Checkpoint metadata should include the model configuration, tokenizer identity, optimizer state, training step, random number state when resumability matters, and enough data-stream state to avoid accidentally repeating or skipping large parts of a corpus. A checkpoint that contains only weights is often sufficient for inference, but it is not sufficient for reproducible training.
+Reliable convergence also depends on how parameters are partitioned inside the optimizer. Parameter grouping applies weight decay to two-dimensional projection and embedding matrices while exempting one-dimensional biases and normalization gains. Although AdamW updates, learning-rate warmup, cosine decay schedules, gradient norm clipping, low-precision arithmetic, activation checkpointing, and data-parallel synchronization sit outside the forward equations, misconfiguring them destabilizes training. Chapter~\ref{ch:optimization-pretraining} examines these optimization mechanics in detail.
+
+Resuming an interrupted pretraining run without statistical drift requires saving more than network parameters. A complete training checkpoint records architectural hyperparameters, the exact tokenizer identifier, optimizer moments, the global step counter, random-number generator states across devices, and the data-loader cursor so resumed runs neither repeat nor skip corpus segments. Exporting weights alone suffices for deployment inference, whereas reproducible training demands the full execution state.
 
 \section{Batching, Packing, and Loss Curves}
 \index{batching}\index{loss curve}\index{perplexity}\index{packing}
 \label{sec:batching-packing-loss-curves}
 
-The number of tokens per optimizer step is
+Throughput and gradient statistics depend on the total tokens processed per parameter update, given by
 \begin{equation}
   N_{\mathrm{tok/step}} =
   B_{\mathrm{micro}} \times T \times G \times W,
 \end{equation}
-where $B_{\mathrm{micro}}$ is micro-batch size, $T$ is sequence length, $G$ is gradient accumulation steps, and $W$ is data-parallel world size. This quantity matters more than batch size alone because it controls gradient noise scale, throughput reporting, and how quickly the model consumes the corpus.
+where $B_{\mathrm{micro}}$ counts sequences per replica, $T$ is their length, $G$ is the number of accumulation steps and $W$ is the number of data-parallel replicas. Tensor-parallel ranks handling the same sequences do not multiply the number of examples. Subtract padding and ignored positions to obtain the number of targets carrying loss.
 
-Minimal GPT training code usually stores a tokenized corpus as a large integer stream rather than as a list of examples. For OpenWebText-style reproduction, GPT-2 BPE ids fit in \texttt{uint16}, documents are separated by an end-of-text token, and random offsets sample \texttt{x = data[i:i+T]} and \texttt{y = data[i+1:i+1+T]}. In distributed runs, the intended global tokens per iteration are recovered by multiplying micro-batch size, block size, data-parallel world size, and gradient accumulation steps; each process should divide the accumulated loss before backpropagation and synchronize gradients only on the last micro-step. These details are not bookkeeping trivia: a wrong accumulation scale changes the effective learning rate, and a missing document separator changes the language-modeling distribution.
+A memory-mapped array can supply the two shifted slices without storing a second copy of the corpus. A GPT-2 token stream fits in \texttt{uint16}. At starting offset $i$, read input positions $i$ through $i+T-1$ and targets $i+1$ through $i+T$. Make sure the last target is in bounds.
 
-A healthy pretraining loss curve is smooth only after averaging. Individual steps can spike because a batch contains unusual data, long code spans, repeated tokens, or numerical instability. Validation loss should be estimated over enough batches to reduce sampling noise, and the validation set should be deduplicated from training data. Compute-optimal planning connects model size, token budget, and loss, but a run can still be wasteful if the data stream is low quality or the tokenizer expands important domains excessively \cite{hoffmann2022training}.
+If all microbatches have equal numbers of scored tokens, dividing each mean loss by $G$ before accumulating gradients reproduces their average. For unequal counts, add the loss sums and normalize by the total target count across the update, taking the distributed reducer's averaging convention into account. Deferring synchronization until the last microbatch saves communication. It does not determine how many tokens the update represents.
 
-Loss curves must be interpreted with evaluation context. A falling validation loss on web text does not guarantee better instruction following, factuality, long-context use, or safety. Conversely, a small domain model can have worse broad perplexity and better performance on a narrow, well-specified domain. The correct question is not whether loss improved, but whether loss improved on a measurement distribution that matches the intended claim.
+Stepwise pretraining loss fluctuates noticeably before moving-average smoothing. Single-batch spikes often trace back to atypical sequences such as dense source code, repetitive character runs, corrupted text, or transient mixed-precision overflow. Evaluating held-out loss across many fixed batches suppresses Monte Carlo variance, provided near-duplicate documents have been purged between training and validation splits. Scaling laws relate parameter count and token budget to expected loss under a fixed compute budget, yet an poorly filtered corpus or an inefficient tokenizer that fragments domain text into long token sequences still wastes compute~\cite{hoffmann2022training}.
+
+Validation loss tracks distributional fit on a specific corpus rather than downstream utility. Lower held-out cross-entropy on crawled web pages can coincide with brittle instruction following, hallucinated facts, weak long-range retrieval, or unsafe generations. Conversely, a compact model trained on curated domain literature often records higher general-web perplexity while outperforming generalist models on domain tasks. Interpret any loss reduction relative to whether the validation distribution reflects the target deployment behavior.
 
 \section{From Logits to Text}
 \index{sampling}\index{temperature}\index{top-k sampling}\index{top-p sampling}\index{beam search}
 \label{sec:from-logits-to-text}
 
-At generation step $t$, the model produces logits $z_t\in\mathbb{R}^{V}$ for the next token. Greedy decoding selects $\arg\max_v z_{t,v}$. Greedy decoding is deterministic and useful for some constrained tasks, but it can produce repetitive or brittle text. Sampling draws from a probability distribution, usually
+Autoregressive generation converts the same conditional distribution learned under teacher forcing into concrete tokens one step at a time. Given prefix $x_{<t}$ at step $t$, the final decoder projection emits an unnormalized logit vector $z_t\in\mathbb{R}^{V}$ for position $t$. Greedy decoding picks $\arg\max_v z_{t,v}$, yielding repeatable outputs suited to deterministic extraction tasks while often trapping open-ended prose in repetitive phrases. Stochastic decoding instead draws the next token from a temperature-rescaled categorical distribution
 \begin{equation}
   p(v\mid x_{<t}) =
-  \mathrm{softmax}(\frac{z_{t,v}}{\tau}),
+  \frac{\exp(z_{t,v}/\tau)}{\sum_{u=1}^{V}\exp(z_{t,u}/\tau)},
 \end{equation}
-where $\tau>0$ is temperature. Lower temperature sharpens the distribution; higher temperature flattens it. Temperature is not a creativity knob in isolation. Its effect depends on model calibration, prompt, vocabulary, and any truncation rule.
+parameterized by a scalar temperature $\tau>0$. Values below 1 concentrate probability mass on the highest-scoring tokens, whereas values above 1 spread mass toward the tail. How a given temperature alters output diversity depends jointly on the sharpness of the model's raw logits, prompt specificity, vocabulary granularity, and any active tail-truncation filter.
 
-Top-$k$ sampling restricts the distribution to the $k$ highest-probability tokens before sampling. Nucleus, or top-$p$, sampling chooses the smallest set of tokens whose cumulative probability exceeds $p$ and samples within that set. Holtzman et al. introduced nucleus sampling as a response to degeneration in open-ended neural text generation \cite{holtzman2020curious}. Repetition penalties, presence penalties, frequency penalties, and no-repeat n-gram constraints further modify logits or candidate sets to discourage loops.
+Sort the vocabulary in decreasing order of probability. Top-$k$ retains the first $k$ entries. Nucleus sampling retains the shortest prefix whose mass reaches a threshold $p$~\cite{holtzman2020curious}. Both rules divide the retained probabilities by their sum. With temperature applied first, a change in temperature can also change the size of the nucleus.
 
-A repetition penalty is a decoding-time logit transform, not a training objective. CTRL-style penalized sampling discounts tokens that already appeared in the generated prefix; a penalty of 1 leaves logits unchanged, while larger values discourage reuse \cite{keskar2019ctrl}. This can break loops under greedy or low-temperature decoding, but it also changes the probability of legitimate repeats such as variable names, quote marks, list bullets, rhymes, legal clauses, and code indentation. A generation report should state the exact transform, whether it is applied to prompt tokens or only generated tokens, its order relative to temperature, top-$k$, top-$p$, and logit bias, and examples where it suppresses valid repetition.
+Repetition penalties act on scores before the next draw~\cite{keskar2019ctrl}. In one common convention a penalty factor above one divides positive scores of seen tokens and multiplies negative scores. Dividing a negative score would move it toward zero and could make repetition more likely. Test a positive and a negative logit separately, and include a case where the correct output repeats an identifier.
 
-Stopping is also part of decoding. Generation may stop at an EOS token, a maximum length, a user-defined delimiter, a tool-call boundary, or a safety policy. A stop string applied after detokenization is not equivalent to a stop token applied during decoding. Stop logic should be tested on partial tokens, whitespace variants, multilingual punctuation, and adversarial prompts that try to hide delimiters.
+Termination rules determine when the autoregressive loop halts and returns text. Decoding stops upon sampling a dedicated end-of-sequence (EOS) token, exhausting a token budget, matching a caller-supplied stop substring, crossing a tool-invocation tag, or triggering a content filter. Scanning detokenized characters for a stop string differs operationally from halting on a single token ID because multi-character delimiters can span subword boundaries. Test termination handlers against split multi-byte UTF-8 sequences, leading whitespace merges in BPE tokens, non-Latin punctuation, and prompts crafted to split stop strings across unusual token boundaries.
 
-Table~\ref{tab:decoding-controls} summarizes these decoding controls as operational choices rather than decorative sampling knobs.
+Table~\ref{tab:decoding-controls} organizes these logit transformations, truncation rules, and termination checks by the failure modes they target and the side effects they introduce.
 
-\begin{table}[t]
-\caption{Common decoding controls and their main risks.}
-\label{tab:decoding-controls}
-\small
-\begin{tabular}{@{}p{2.6cm}p{4.3cm}p{4.7cm}@{}}
+\begin{table}[htbp]
+\caption{Decoding choices have different effects on support, probabilities and termination.}\label{tab:decoding-controls}
+\TableSetup{4}
+\begin{tabular}{@{}L{.25}L{.35}L{.40}@{}}
 \toprule
-Control & Intended Effect & Risk \\
+\TableHead{Operation} & \TableHead{What changes} & \TableHead{A useful boundary case} \\
 \midrule
-Greedy & Deterministic highest-probability continuation & Repetition and poor exploration \\
-Temperature & Adjust distribution sharpness & Can amplify low-quality tails or collapse diversity \\
-Top-$k$ & Remove low-rank candidates & Fixed $k$ ignores uncertainty variation across steps \\
-Top-$p$ & Keep a dynamic probability nucleus & Sensitive to calibration and tokenization \\
-Repetition penalty & Discourage repeated tokens or spans & Can damage legitimate repetition in code, poetry, and lists \\
-Stop condition & End generation under protocol rules & String-level stops can fail on token-boundary variants \\
+\RowKey{Greedy choice} & Return a maximum-score token. & Specify a tie rule for equal logits. \\
+\addlinespace[2pt]
+\RowKey{Temperature} & Divide all logits by $\tau>0$. & With $\tau=1$ the probabilities are unchanged. \\
+\addlinespace[2pt]
+\RowKey{Top-$k$} & Keep the $k$ largest scores. & With $k=1$ and no ties, the draw is greedy. \\
+\addlinespace[2pt]
+\RowKey{Top-$p$} & Keep the shortest ranked prefix reaching $p$. & A single token suffices if its mass reaches $p$. \\
+\addlinespace[2pt]
+\RowKey{Repetition} & Modify scores of seen tokens. & Check both signs and a required repeated name. \\
+\addlinespace[2pt]
+\RowKey{Stopping} & End at a marker or a length bound. & A text delimiter may span two decoded chunks. \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -134,93 +142,84 @@ Stop condition & End generation under protocol rules & String-level stops can fa
 \index{FlashAttention}\index{KV cache}\index{efficient attention}
 \label{sec:gpt-efficient-attention-generation}
 
-Training a GPT block over a length-$T$ sequence computes all positions in parallel. Generation has two phases. In prefill, the prompt is processed as a full sequence and the model creates key-value tensors for every layer. In decode, one new token is processed at a time while reusing the previous keys and values. Without a KV cache, generating $n$ tokens after a prompt would repeatedly recompute the entire prefix. With a KV cache, each step computes new queries, keys, and values for the latest token and attends to cached keys and values.
+A training step evaluates many known prefixes at once. Generation must first choose the next token before it can use that token as context. For a prompt of length $T$, prefill produces both the first next-token distribution and the keys and values that later steps will read. Appending a token to the output does not put its key and value in the cache until it has passed through the model.
 
-A teaching generation loop may deliberately skip the KV cache. It crops the growing context to the last \texttt{block\_size} tokens, runs a full forward pass, keeps only the final-position logits, divides by temperature, optionally applies top-$k$ truncation, samples one token, appends it, and repeats. This is compact and useful for checking model behavior, but it is not a serving benchmark: the loop recomputes the prefix every step and its sampling order becomes part of the experiment contract.
+Read Figure~\ref{fig:cache-clock} from top to bottom. The first call processes three prompt tokens and chooses A. The next call writes A into the cache while predicting B. If E ends the response, the service can stop as soon as E is selected. No additional forward pass is needed solely to write E.
 
-The cache size for a dense multi-head decoder is approximately
+\begin{figure}[htbp]
+\centering
+\FigDecode
+\Description{Prefill writes three prompt positions and emits A. Successive calls write A then B and emit B then the stop token.}
+\caption{The cache lags the emitted sequence by the most recent choice. Each cell names the token whose keys and values occupy that position.}\label{fig:cache-clock}
+\end{figure}
+
+Minimal educational scripts sometimes omit the KV cache to keep the forward pass stateless. Each iteration slices the running sequence to its trailing \texttt{block\_size} tokens, executes a full causal pass, extracts the logit vector at the final time step, rescales by temperature, applies optional top-$k$ masking, samples one token ID, appends it to the sequence, and repeats. Although useful for verifying numerical equivalence against training logits, this uncached loop wastes FLOPs by recomputing historical activations and still locks the experiment to a specific ordering of temperature scaling and truncation.
+
+For a standard multi-head decoder storing uncompressed activations, the KV cache occupies
 \begin{equation}
   \mathrm{bytes}_{\mathrm{KV}}
   = 2 \times B \times L \times T \times H \times d_h
     \times \mathrm{bytes\_per\_element}.
 \end{equation}
-The factor of 2 stores keys and values. Long contexts and large batches can make KV memory the limiting serving resource even when model weights fit comfortably on the device.
+The factor of two counts keys and values. The other factors count sequences $B$, layers $L$, cached tokens per sequence $T$, heads $H$, and coordinates per head $d_h$. If requests have different lengths, replace $BT$ by the sum of their cached lengths to estimate useful payload. Allocated memory also depends on the storage layout.
 
-FlashAttention improves exact attention by changing how the computation is tiled through the memory hierarchy \cite{dao2022flashattention}. It does not approximate the softmax attention formula; it avoids materializing large intermediate attention matrices in high-bandwidth memory and recomputes or streams quantities in an IO-aware way. This distinction is important. Some efficient attention methods change model semantics; FlashAttention is an implementation of the same attention operation under suitable masks and precisions.
+Even during parallel prefill or training, naive attention materializes an $O(T^2)$ score matrix in off-chip high-bandwidth memory (HBM). FlashAttention eliminates that memory bottleneck by tiling queries, keys, and values into on-chip SRAM blocks and accumulating exact softmax normalizers incrementally in a single fused kernel~\cite{dao2022flashattention}. Rather than approximating attention weights with sparse or low-rank surrogates, this IO-aware schedule computes the exact causal softmax distribution up to floating-point rounding while slashing HBM traffic. Distinguishing exact kernel reorganizations from approximate attention variants matters whenever experiments compare perplexity or long-context recall across implementations.
 
-Efficient generation also depends on batching policy. Continuous batching improves device utilization by admitting new requests as others finish, but it complicates cache layout and stop handling. Prefix caching can reuse KV states for shared prompts, but it requires exact tokenizer and prompt-template equality. Quantized KV caches reduce memory but can affect long-context quality. These are serving-system choices, yet they feed back into model design through context length, number of KV heads, and tokenizer efficiency.
+Production serving throughput further depends on how a runtime schedules requests around KV memory. Continuous batching splices incoming prompts into active decode batches as earlier sequences hit stop tokens, raising compute occupancy at the cost of paged or non-contiguous cache indexing and per-row stop tracking. Prefix caching shares computed KV blocks across requests that start with identical system instructions, provided tokenization and template formatting match byte for byte. Quantizing cached keys and values to 8-bit or 4-bit formats halves or quarters memory traffic yet can degrade retrieval precision over multi-thousand-token spans. Architectural choices such as maximum context length, grouped-query head reductions, and tokenizer compression directly govern these serving bottlenecks.
 
-Figure~\ref{fig:gpt-generation-loop} makes this generation state machine explicit.
+Figure~\ref{fig:gpt-generation-loop} freezes one step of the loop. Suppose the four tokens have probabilities $0.52$, $0.26$, $0.14$ and $0.08$. With $k=2$, token A is drawn with probability $0.52/0.78=2/3$. With $p=0.80$, two tokens fall short of the threshold. Including C brings the mass to $0.92$, so A now has probability $0.52/0.92\approx0.565$. The most likely token stays the same. The distribution of the next prefix changes.
 
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
-\resizebox{0.98\textwidth}{!}{%
-\begin{tikzpicture}[node distance=7mm and 7mm]
-\node[llmblock, text width=2.2cm] (prompt) {Serialized\\prompt};
-\node[llmblock, right=of prompt, text width=2.1cm] (prefill) {Prefill\\logits};
-\node[llmblock, right=of prefill, text width=2.1cm] (sample) {Sample or\\constrain};
-\node[llmblock, right=of sample, text width=2.1cm] (append) {Append\\token};
-\node[llmblock, below=of append, text width=2.1cm] (stop) {Stop or\\continue};
-\node[llmblock, left=of stop, text width=2.1cm] (cache) {Update\\KV cache};
-\draw[llmarrow] (prompt) -- (prefill);
-\draw[llmarrow] (prefill) -- (sample);
-\draw[llmarrow] (sample) -- (append);
-\draw[llmarrow] (append) -- (stop);
-\draw[llmarrow] (stop) -- node[below, font=\scriptsize] {continue} (cache);
-\draw[llmarrow] (cache.north) -- (sample.south);
-\draw[llmdash] (stop.east) -- ++(1.1,0) node[right, font=\scriptsize] {final response};
-\node[llmnote, below=8mm of sample, text width=0.78\textwidth] {Generation is a state machine. Sampling parameters, schema constraints, stop rules, stream callbacks, cancellation, safety filters, and cache updates must be ordered explicitly.};
-\end{tikzpicture}
-}
-\Description{State-machine diagram from serialized prompt to prefill logits, sampling or constraints, token append, stop decision, KV-cache update, and final response.}
-\caption{A GPT-style generation loop. The loop is mathematically simple but operationally rich: every token updates model state, user-visible stream state, and service resources.}
-\label{fig:gpt-generation-loop}
+\FigSampling
+\Description{Four tokens have probabilities 0.52, 0.26, 0.14 and 0.08. Top two keeps A and B. Nucleus sampling at 0.80 also keeps C.}
+\caption{The same four probabilities under two truncation rules. The top two tokens retain 0.78. A nucleus threshold of 0.80 admits a third token, raising the retained mass to 0.92 before renormalization.}\label{fig:gpt-generation-loop}
 \end{figure}
 
 \section{Evaluation Cautions}
 \index{benchmark contamination}\index{task framing}
 \label{sec:gpt-evaluation-cautions}
 
-GPT evaluation should separate loss, decoding behavior, and task accuracy. Loss is measured under teacher forcing; generation is measured under the model's own sampled prefixes. A model can have lower loss and worse open-ended samples if decoding is poorly chosen. A model can score well on a benchmark and fail in deployment if the benchmark is contaminated, too narrow, or unlike user prompts. A decoding configuration can improve a demo while reducing factuality or calibration.
+A decrease in validation loss means the decoder assigned greater geometric mean probability to the scored tokens under a particular tokenization. Test instructions, factual questions and long continuations separately. On a multiple-choice task, report whether the score uses the probability of the answer letter or of the full answer string. A change in that decision can alter rankings while leaving the weights and logits untouched.
 
-Report the tokenizer, context length, prompt format, decoding settings, number of samples, random seeds when relevant, and exact metric. For stochastic decoding, a single sample is a weak estimate. For pass-at-$k$ style coding or reasoning metrics, increasing $k$ spends more inference compute and should not be compared directly with a single-sample result unless that is the intended product budget.
+Every evaluation report should record the exact tokenizer version, maximum context window, prompt serialization, temperature and truncation parameters, sample count per prompt, pseudorandom seed policy, and scoring formula. Under stochastic decoding, drawing one completion per test item yields noisy comparisons. When reporting pass-at-$k$ on code synthesis or math benchmarks, raising $k$ expands the inference compute budget per problem, so multi-sample pass rates should only be compared against baselines allotted equivalent sampling or search compute.
 
 \section{Interface Contracts for Chat Models}
 \index{chat template}\index{role token}\index{stop sequence}\index{tool-call schema}
 \label{sec:gpt-interface-contracts}
 
-Chat models are often described as if the only difference from a base decoder were additional instruction data. Operationally, the difference is a contract between tokenizer, template, loss mask, decoding policy, and runtime. If a conversation is serialized as
+Turning a pretrained causal language model into a multi-turn assistant requires more than fine-tuning on question-answer pairs. Dialogue behavior depends on strict agreement among special tokens, turn delimiters, training loss masks, stop sequences, and the inference parser. When a multi-turn transcript is flattened into a single token stream such as
 \begin{equation}
   s = \langle \mathrm{system}\rangle u_0
       \langle \mathrm{user}\rangle u_1
       \langle \mathrm{assistant}\rangle a_1
       \cdots,
 \end{equation}
-then training must define which spans are labels, which spans are conditioning context, which spans are tool observations, and which token sequences terminate a message. This contract should be tested like an API.\index{API} A model can lose capability simply because the training template and serving template disagree about a role marker or end-of-message token.
+the training pipeline must set $m_{b,t}=1$ on assistant response spans and turn-ending tokens while masking system prompts, user turns, and injected tool outputs with $m_{b,t}=0$. Treat this serialization format as a strict binary protocol between training and deployment. Omitting a newline after a role tag or swapping an end-of-turn token at serving time shifts the conditioned token prefix away from the fine-tuning distribution and degrades response quality without altering a single weight.\index{API}
 
 \section{Key Terms}
 \label{sec:chapter-four-key-terms}
 
 \begin{description}[Teacher forcing]
-\item[Autoregressive generation] Producing tokens one at a time while conditioning each step on previously generated tokens.
-\item[Causal language modeling] Training a model to predict each token from only earlier tokens.
-\item[In-context learning] Specifying a task at inference time with instructions and examples in the prompt rather than by updating model weights.
-\item[KV cache] Stored key and value tensors reused during decoding to avoid recomputing the prefix.
-\item[Nucleus sampling] Sampling from the smallest token set whose cumulative probability exceeds a threshold $p$.
-\item[Repetition penalty] A decoding-time logit or candidate-set modification that discourages tokens or spans already present in the generated context.
-\item[Teacher forcing] Training with true previous tokens supplied as context for every target position.
-\item[Weight tying] Sharing the token embedding matrix with the output projection matrix.
+\item[Autoregressive generation] Generating a sequence one token at a time by feeding each newly sampled token back into the conditioning prefix for subsequent steps.
+\item[Causal language modeling] Estimating a joint sequence distribution by training a network to predict each token solely from its preceding tokens.
+\item[In-context learning] Steering a model to perform a task at inference time through prompt instructions and demonstrations while keeping all parameters fixed.
+\item[KV cache] Per-layer key and value activation tensors retained across autoregressive decode steps so prefix representations are not recomputed.
+\item[Nucleus sampling] Drawing the next token from the minimal set of highest-probability vocabulary items whose cumulative probability mass reaches at least $p$.
+\item[Repetition penalty] An inference-time modification to logits or candidate token sets that reduces the probability of reselecting tokens already present in context.
+\item[Teacher forcing] Supplying ground-truth historical tokens as the conditioning prefix at all sequence positions simultaneously during training.
+\item[Weight tying] Using the same parameter matrix for both input token embeddings and the final hidden-to-vocabulary logit projection.
 \end{description}
 
 \section{Exercises}
 \label{sec:chapter-four-exercises}
 
 \begin{enumerate}
-\item For a packed token array of length 17 and block size 8, construct two training examples using the $T+1$ shift convention. Mark inputs, labels, and ignored labels.
-\item Implement a tiny GPT block with shape assertions after embedding, attention, MLP, final normalization, and logits. Test that logits have shape $B \times T \times V$ during training and $B \times 1 \times V$ during cached single-token decoding.
-\item Train a character-level causal model on a small public-domain text. Plot training loss and validation loss, then explain one sign of overfitting and one sign of a data or label bug.
-\item On the same prompt and model, compare greedy, temperature sampling, top-$k$, and top-$p$ decoding. Hold maximum length and stop conditions fixed, and describe how conclusions change across at least five random seeds.
-\item Design zero-shot, one-shot, and few-shot prompt formats for the same classification benchmark. Specify the delimiter, demonstration sampling rule, answer extraction rule, and likelihood normalization used for scoring.
-\item Add a repetition penalty to a generation loop. State whether prompt tokens count as repeated tokens, where the processor runs relative to temperature and truncation, and give one example where the penalty harms a valid repeated token.
-\item Compute KV-cache memory for a 24-layer model with $B=8$, $T=4096$, $H=16$, $d_h=64$, and bfloat16 cache tensors. How does the answer change if grouped-query attention uses 4 KV heads?
+\item\label{ex:guided-04} Given a flat array of 17 token IDs and sequence length $T=8$, slice two training examples under the $T+1$ window rule and write out the exact input indices, shifted target indices, and binary loss-mask values for any unfilled positions.~\hyperref[sol:guided-04]{\textcolor{Sea}{\textit{Solution}}}.
+\item Code a single causal GPT block in Python with explicit tensor-shape assertions after embedding, attention, MLP, final layer normalization, and unembedding, verifying output shapes $B \times T \times V$ on a parallel training batch and $B \times 1 \times V$ during one cached decode step.
+\item Train a small character-level causal decoder on a public-domain book, plot smoothed training and validation cross-entropy over steps, and diagnose one curve pattern indicating memorization alongside one pattern exposing a target-shift bug.
+\item Holding prompt text, model weights, token budget, and stop tokens constant, run greedy search, pure temperature sampling, top-$k$, and top-$p$ across five random seeds, then tabulate repetition rates and output variance across seeds.
+\item Write explicit zero-shot, one-shot, and few-shot prompt templates for a multi-class text classification dataset, specifying turn delimiters, demonstration selection rules, verbalizer parsing, and whether candidate label log-probabilities use raw sums or length normalization.
+\item Implement a CTRL-style repetition penalty inside an autoregressive sampling loop, document whether prompt tokens enter the penalized set and its execution order relative to temperature and truncation, and exhibit a prompt where discounting breaks valid syntax or naming.
+\item Calculate exact KV-cache memory in gigabytes ($10^9$ bytes and $2^{30}$ GiB) for a 24-layer decoder with $B=8$, $T=4096$, $H=16$, $d_h=64$ stored in 2-byte bfloat16, then recompute the footprint when grouped-query attention retains only 4 key-value heads per layer.
 \end{enumerate}

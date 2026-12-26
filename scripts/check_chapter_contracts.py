@@ -13,8 +13,8 @@ CHAPTER_DIR = ROOT / "book" / "chapters"
 EXPECTED_CHAPTERS = 17
 MIN_WORDS = 35
 MAX_WORDS = 70
-CONTRACT_HEADING = r"\paragraph{Chapter contract.}"
-REQUIRED_PHRASE = "The reader should leave this chapter able to"
+CONTRACT_HEADING = r"\paragraph{Learning objectives.}"
+REQUIRED_PHRASE = "By the end of this chapter, you should be able to"
 TODO_RE = re.compile(r"\b(?:TODO|FIXME|TBD|XXX)\b|\?\?\?|待补|lorem|dummy|citation needed|cite needed", re.IGNORECASE)
 FORBIDDEN_COMMAND_RE = re.compile(r"\\(?:cite|citep|citet|ref|pageref|label|index|begin|end)\b")
 WORD_RE = re.compile(r"[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)*|\\[A-Za-z]+")
@@ -104,7 +104,7 @@ def main() -> int:
         if not body.endswith("."):
             errors.append(f"{rel}: Chapter contract should end with a period")
 
-        for marker in (REQUIRED_PHRASE, "reader", "able to"):
+        for marker in (REQUIRED_PHRASE, "you should", "able to"):
             marker_total += 1
             if marker in body:
                 marker_hits += 1

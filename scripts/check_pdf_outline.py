@@ -161,7 +161,7 @@ def chinese_chapter_titles() -> tuple[str, ...]:
     return tuple(
         source_title_to_outline(match.group(1))
         for match in CHAPTER_RE.finditer(text)
-        if not match.group(1).startswith("附录")
+        if match.start() < text.index(r"\appendix")
     )
 
 
@@ -281,7 +281,7 @@ def main() -> int:
             *(ExpectedBookmark(title, 0) for title in english_titles[8:11]),
             ExpectedBookmark("Part IV Alignment, Applications, and Evaluation", -1),
             *(ExpectedBookmark(title, 0) for title in english_titles[11:]),
-            ExpectedBookmark("Appendix: Reproducibility and Notation Conventions", 0),
+            ExpectedBookmark("Notation, Experiment Records and Solutions", 0),
             ExpectedBookmark("Glossary", 0),
             ExpectedBookmark("References", 0),
             ExpectedBookmark("Index", 0),
@@ -306,7 +306,7 @@ def main() -> int:
             *(ExpectedBookmark(title, 0) for title in chinese_titles[8:11]),
             ExpectedBookmark("第四部分 对齐、应用与评测", -1),
             *(ExpectedBookmark(title, 0) for title in chinese_titles[11:]),
-            ExpectedBookmark("附录：记号、实验记录与术语", 0),
+            ExpectedBookmark("记号、实验记录、解答与术语", 0),
             ExpectedBookmark("术语表", 1),
             ExpectedBookmark("参考文献", 0),
         ),

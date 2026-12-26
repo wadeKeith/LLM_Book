@@ -18,7 +18,7 @@ CHKTEX_REVIEW_MUTES := -n1 -n2 -n12 -n13 -n24 -n38
 PLACEHOLDER_CHECK := TODO|FIXME|TBD|XXX|\?\?\?|待补|lorem|dummy|citation needed|cite needed
 VISUAL_AUDIT_DIR ?= /tmp/llm_book_visual_audit
 VISUAL_AUDIT_DPI ?= 130
-VISUAL_AUDIT_EXPECTED_PNGS ?= 360
+VISUAL_AUDIT_EXPECTED_PNGS ?= 543
 BILINGUAL_PRINT_DIR ?= /tmp/llm_book_bilingual_print
 BILINGUAL_PRINT_TEX := $(BILINGUAL_PRINT_DIR)/book_bilingual_print.tex
 
@@ -221,29 +221,8 @@ chktex-review:
 visual-audit: all
 	rm -rf "$(VISUAL_AUDIT_DIR)"
 	mkdir -p "$(VISUAL_AUDIT_DIR)"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 1 -l 1 book.pdf "$(VISUAL_AUDIT_DIR)/en_title"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 9 -l 12 book.pdf "$(VISUAL_AUDIT_DIR)/en_toc"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 37 -l 45 book.pdf "$(VISUAL_AUDIT_DIR)/en_architecture"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 75 -l 83 book.pdf "$(VISUAL_AUDIT_DIR)/en_serving"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 173 -l 181 book.pdf "$(VISUAL_AUDIT_DIR)/en_multimodal"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 217 -l 238 book.pdf "$(VISUAL_AUDIT_DIR)/en_backmatter"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 1 -l 1 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_title"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 3 -l 16 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_toc"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 20 -l 42 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_data"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 43 -l 53 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_transformer"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 54 -l 65 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_gpt"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 66 -l 81 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_llama"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 82 -l 96 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_optimization"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 97 -l 119 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_distributed"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 120 -l 139 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_serving"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 140 -l 153 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_sft"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 154 -l 170 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_peft"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 171 -l 183 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_domain"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 184 -l 235 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_alignment"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 236 -l 253 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_multimodal"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 254 -l 268 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_evaluation"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 279 -l 280 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_appendix"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 269 -l 308 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_backmatter"
+	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 1 -l 264 book.pdf "$(VISUAL_AUDIT_DIR)/en_pages"
+	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 1 -l 279 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_pages"
 	actual="$$(find "$(VISUAL_AUDIT_DIR)" -maxdepth 1 -type f -name '*.png' | wc -l | tr -d ' ')"; \
 	if [ "$$actual" != "$(VISUAL_AUDIT_EXPECTED_PNGS)" ]; then \
 		echo "visual audit PNG count $$actual, expected $(VISUAL_AUDIT_EXPECTED_PNGS)" >&2; \

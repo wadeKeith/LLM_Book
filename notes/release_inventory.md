@@ -11,9 +11,9 @@ This inventory records the file classes intentionally present in the release wor
 | File class | Patterns | Publication role |
 | --- | --- | --- |
 | Release instructions and repository controls | `.gitignore`, `.nojekyll`, `CITATION.cff`, `Makefile`, `README.md`, `RIGHTS.md` | Local build, audit, cleanup, Pages routing, citation metadata, reuse boundary, and release instructions |
-| Publication website assets | `index.html`, `assets/site.css`, `assets/*.png` | Static GitHub Pages landing page and current PDF cover previews |
+| Publication website assets | `index.html`, `robots.txt`, `sitemap.xml`, `assets/site.css`, `assets/*.png` | Static landing page, search indexing files and cover previews |
 | Springer template package | `SNmono.cls`, `book/SNmono.cls`, `book/*.bst`, `book/svind*.ist`, `history.txt`, `readme.txt`, `instructions.pdf` | Publisher-supplied class, bibliography/index styles, and template documentation |
-| English and Chinese manuscript sources | `book/*.tex`, `book/chapters/ch*.tex`, `book/references.bib` | Editable manuscript, front/back matter, chapters, and bibliography |
+| English and Chinese manuscript sources | `book/*.tex`, `book/chapters/ch*.tex`, `book/references.bib` | Editable manuscripts, shared TikZ drawings in `book/illustrations.tex`, front/back matter, chapters and bibliography |
 | Rendered release PDFs | `book/book.pdf`, `book/book_zh.pdf` | Current English controlling draft and Chinese readable edition |
 | Publication audit notes | `notes/*.md` | Human-readable audit trail, acceptance criteria, provenance, style, visual QA, release inventory, and publication handoff |
 | Release audit scripts | `scripts/*.py` | Repeatable source, PDF, metadata, provenance, documentation, build-locking, and cleanup gates |

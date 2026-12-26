@@ -2,149 +2,157 @@
 \index{large language model}\index{foundation model}\index{generative model}
 \label{ch:what-makes-language-models-large}
 
-\abstract{Large language models are not defined by parameter count alone. They are coupled artifacts whose behavior emerges from data selection, tokenization, architecture, optimization, post-training, inference systems, and evaluation. This chapter establishes that lifecycle view. It explains why causal prediction became the dominant training interface, why scaling laws changed the engineering economics of language modeling, why instruction following and preference learning turned pretrained models into assistant systems, and why reasoning models made inference-time computation part of the modeling problem.}
+\abstract{Two assistants give different answers to a question about a revised manual. They use the same weights. One reads the new manual and checks several candidate answers, while the other answers from the prompt alone. What, then, has improved? This chapter uses the question to distinguish three quantities that often get confused in model comparisons. They are the probability of a text, the computational cost of producing it, and the probability that the answer is right.}
 
-\paragraph{Chapter contract.} The reader should leave this chapter able to describe a large language model as a lifecycle stack rather than a parameter count, identify the major axes of scale, explain why next-token prediction became a general interface, and distinguish release evidence from model-name marketing.
+\paragraph{Learning objectives.} By the end of this chapter, you should be able to compare two assistants with the same weights, identify which resources changed, calculate loss and perplexity for a short sequence, and design a test that separates access to current information from additional sampling.
 
-\section{The Object of Study}
+\section{A Model and Its Inputs}
 \index{base model}\index{assistant model}\index{capability}
 \label{sec:object-of-study}
 
-A language model assigns probabilities to token sequences, but a modern \llm is better understood as a trained conditional computation system whose distribution is shaped by corpus design, optimizer dynamics, architectural constraints, and deployment-time decoding. For a tokenized sequence $x_{1:T}$, the causal language-model factorization is
+A printer manual used to specify a twenty-page limit. The revised edition says thirty. Ask two assistants for the limit and one answers twenty, the other thirty. Before attributing the difference to model size, ask which edition each assistant could see.
+
+We can state the problem precisely by treating the question and any supplied passage as part of the input. A tokenizer converts the text into a sequence of discrete symbols called tokens. For a sequence $x_{1:T}$, the chain rule expresses its probability as
 \begin{equation}
   p_{\theta}(x_{1:T}) = \prod_{t=1}^{T} p_{\theta}(x_t \mid x_{<t}),
 \end{equation}
-and the usual training objective minimizes the average negative log-likelihood,
+where $x_{<t}$ denotes the tokens preceding position $t$. A causal model with parameters $\theta$ must predict $x_t$ using only that prefix. The average surprise assigned to the observed tokens is the negative log-likelihood per token,
 \begin{equation}
   \mathcal{L}(\theta) = -\frac{1}{T}\sum_{t=1}^{T}\log p_{\theta}(x_t \mid x_{<t}),
 \end{equation}
-with perplexity defined as $\exp(\mathcal{L})$ when the loss is measured in natural-log units. The \transformer made this system practical at scale because self-attention exposes long-range token interactions while remaining highly parallel on accelerators \cite{vaswani2017attention}. GPT-style causal models then showed that a single left-to-right objective can support broad transfer when the model is trained on enough heterogeneous text \cite{radford2019language,brown2020language}. BERT-style masked models remain important for representation learning and retrieval, and dense retrieval systems later made representation quality central to open-domain question answering and RAG pipelines \cite{devlin2018bert,karpukhin2020dense,lewis2020retrieval}.
+which the training procedure seeks to minimize. With natural logarithms, perplexity is $\exp(\mathcal{L})$. Consider two scored tokens whose conditional probabilities are $1/2$ and $1/8$. Their joint conditional probability is $1/16$, their mean loss is $\ln 4$, and their perplexity is four. We took the geometric mean of the inverse probabilities. A very unlikely token can therefore matter even when most tokens are easy to predict.
 
-The word ``large'' therefore refers to several coupled axes, summarized in Table~\ref{tab:axes-of-largeness}. Parameter count changes capacity, but active parameters matter separately in sparse mixture-of-experts systems; token count changes the statistical evidence seen during training, but token provenance determines whether the evidence is useful or publishable; context length changes what can be conditioned on, but KV-cache memory and attention cost determine whether that context can be served economically \cite{kaplan2020scaling,hoffmann2022training,deepseek2024v3}. Inference budget is now also part of model behavior, because retrieval, reranking, sampling, verification, tool calls, and explicit reasoning traces can spend additional computation after pretraining has ended \cite{borgeaud2022retro,lewis2020retrieval,chen2025reasoning,yang2025testtime}.
+During training the entire sequence is known. The Transformer uses a mask to evaluate all these predictions in parallel without revealing the answer to an earlier position~\cite{vaswani2017attention}. GPT models used this left-to-right objective across many kinds of text~\cite{radford2019language,brown2020language}. A masked encoder such as BERT can instead read both sides of a gap. Encoders also provide representations for comparing a question with passages in an index, a useful step in retrieval-augmented generation (RAG)~\cite{devlin2018bert,karpukhin2020dense,lewis2020retrieval}.
 
-\begin{table}[t]
-\caption{Axes of largeness in modern language-model systems.}
-\label{tab:axes-of-largeness}
-\small
-\begin{tabular}{@{}p{2.35cm}p{1.45cm}p{3.55cm}p{4.25cm}@{}}
+The word ``large'' can describe several different resources. Table~\ref{tab:axes-of-largeness} separates the quantities a team can choose before training from those it spends on each request. Storing a sparse mixture of experts (MoE) requires space for the full set of weights, even though the router selects only some experts for a token. Conversely, two training runs of the same model can expose it to quite different amounts of new text~\cite{kaplan2020scaling,hoffmann2022training,deepseek2024v3}.
+
+After training, a system can retrieve a passage, draw several answers, or pay for a separate check of each one~\cite{borgeaud2022retro,lewis2020retrieval,chen2025reasoning,yang2025testtime}. These costs recur on each request. A longer prompt also increases the space needed to store previous attention keys and values in the key-value (KV) cache.
+
+\begin{table}[htbp]
+\caption{Six quantities to hold fixed or report when comparing language models.}\label{tab:axes-of-largeness}
+\TableSetup{4}
+\begin{tabular}{@{}L{.24}L{.35}L{.41}@{}}
 \toprule
-Axis & Symbol & What Scales & Typical Failure Mode \\
+\TableHead{Quantity} & \TableHead{What to count} & \TableHead{What else to check} \\
 \midrule
-Parameters & $N$ & Dense weights or total MoE weights & Capacity improves while memory, bandwidth, and overfitting risks grow \\
-Active compute & $N_{\mathrm{active}}$ & Parameters used per token in sparse models & Routing imbalance or expert underuse hides nominal scale \\
-Training data & $D$ & Tokens, documents, domains, and languages & More tokens amplify duplication, leakage, and licensing problems \\
-Training compute & $C$ & FLOPs and accelerator time & Undertraining or wasted compute from poor data/model balance \\
-Context & $T$ & Prompt and generated sequence length & KV-cache memory and attention cost dominate serving \\
-Inference budget & $B$ & Samples, search, retrieval, tools, verifiers & Higher pass rates can hide weak calibration or invalid verifiers \\
+\RowKey{Weights $N$} & All stored parameters & Precision and replicated copies determine storage. \\
+\addlinespace[2pt]
+\RowKey{Active weights} & Parameters used per token & A routing average can hide a single overloaded expert. \\
+\addlinespace[2pt]
+\RowKey{Data $D$} & Training tokens processed & Separate new documents from repeated passes. \\
+\addlinespace[2pt]
+\RowKey{Compute $C$} & Training operations in FLOPs & Elapsed time also depends on utilization and restarts. \\
+\addlinespace[2pt]
+\RowKey{Context $T$} & Positions available per request & Move one supporting sentence and repeat the test. \\
+\addlinespace[2pt]
+\RowKey{Inference} & Draws, tool calls and checks & Score the returned answer and charge for every attempt. \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-This book treats a \llm as a stack rather than as a single neural network, with Figure~\ref{fig:llm-lifecycle-stack} showing the lifecycle view used throughout the book. The stack begins with raw data and a tokenizer; passes through architecture, loss, optimizer, and distributed training; continues through supervised instruction tuning and preference optimization; and ends in an inference service that must decide how much context, retrieval, search, and safety filtering to apply. A mistake in any layer can be misread as a model limitation: a weak tokenizer can harm multilingual coverage, a contaminated benchmark can exaggerate capability, an unstable optimizer can waste compute, and a poorly designed serving path can make a strong model unusable under latency constraints \cite{shi2023detecting,xu2024benchmark}.
+Figure~\ref{fig:llm-lifecycle-stack} turns the printer question into a controlled comparison. Keep the weights, question set and scoring rule fixed. At each sampling budget, compare runs with and without the current manual. At each level of access, compare one sample with four, specifying in advance how to select the one answer the user will see. Comparing only A with D changes both factors at once.
 
-\begin{figure}[t]
+A remaining threat is that the model has already seen the revised answer in training. Public tests are vulnerable to this kind of overlap~\cite{shi2023detecting,xu2024benchmark}. Write a second, fictional manual with a different limit and ask the same question again. If the answer tracks the supplied limit, we have learned something about the use of context that a correct answer on the original question alone could never establish.
+
+\begin{figure}[htbp]
 \centering
-\begin{tikzpicture}[node distance=7mm and 5mm]
-\node[llmblock] (data) {Data\\provenance};
-\node[llmblock, right=of data] (tok) {Tokenizer\\template};
-\node[llmblock, right=of tok] (arch) {Architecture\\loss};
-\node[llmblock, right=of arch] (train) {Optimization\\systems};
-\node[llmblock, below=of train] (post) {Post-training\\alignment};
-\node[llmblock, left=of post] (serve) {Inference\\service};
-\node[llmblock, left=of serve] (eval) {Evaluation\\governance};
-\draw[llmarrow] (data) -- (tok);
-\draw[llmarrow] (tok) -- (arch);
-\draw[llmarrow] (arch) -- (train);
-\draw[llmarrow] (train) -- (post);
-\draw[llmarrow] (post) -- (serve);
-\draw[llmarrow] (serve) -- (eval);
-\draw[llmdash] (eval.north) .. controls +(0,1.0) and +(0,-1.0) .. node[left, font=\scriptsize, align=center, fill=white, inner sep=1pt] {audit\\feedback} (data.south);
-\node[llmnote, below=9mm of serve, text width=0.74\textwidth] (note) {A model release is a chain of contracts, not a checkpoint alone. Each layer inherits upstream assumptions and adds new failure modes: licensing and contamination in data, token efficiency in the tokenizer, numerical stability in training, behavioral shifts in post-training, and latency or policy failures in deployment.};
-\end{tikzpicture}
-\Description{Flow diagram showing data provenance flowing to tokenizer template, architecture and loss, optimization systems, post-training alignment, inference service, and evaluation governance, with feedback from evaluation back to data.}
-\caption{The lifecycle stack used throughout the book. Each arrow represents a contract: the next layer inherits the assumptions, artifacts, and failure modes of the previous layer. The dashed loop emphasizes that evaluation and deployment incidents should feed back into data, training, and release practice rather than remain a final report.}
-\label{fig:llm-lifecycle-stack}
+\FigLifecycle
+\Description{A two by two design varies access to a manual and the number of samples while holding the question, training data, tokenizer and weights fixed.}
+\caption{Two changes to one assistant. Compare across a row to change the sampling budget, or down a column to change access to the manual. The diagonal comparison confounds both effects.}\label{fig:llm-lifecycle-stack}
 \end{figure}
 
 \section{Why Prediction Became a General Interface}
 \index{next-token prediction}\index{pretraining objective}\index{self-supervised learning}
 \label{sec:prediction-interface}
 
-The central technical bargain of language modeling is that next-token prediction converts unstructured text into a dense self-supervised training signal.\index{next-token prediction}\index{self-supervised learning} Every token in a document can contribute a target, so web-scale corpora become usable without manual labels \cite{brown2020language}. The bargain is imperfect: the objective rewards distributional continuation, not truth, helpfulness, calibration, or harmlessness \cite{ouyang2022training}. Yet it is powerful because language co-occurs with facts, code, dialogue, procedures, arguments, and instructions, so a model trained to predict text can internalize many latent tasks before any task-specific fine-tuning \cite{brown2020language}.
+Consider a document of a thousand tokens. Without any additional annotation, almost every adjacent pair supplies a prediction problem. Predicting the final word of a sentence may require a fact, the closing bracket of an expression may require the nesting depth, and the next line of a program may depend on a definition many lines earlier. The same loss rewards all three predictions~\cite{brown2020language}.
 
-The \transformer architecture amplified this bargain. Self-attention gives each position a data-dependent path to previous positions, so the model can condition on both local syntax and distant context \cite{vaswani2017attention}. Multi-head attention gives the model multiple learned projection subspaces for comparing and aggregating tokens, while feed-forward sublayers supply high-capacity tokenwise transformations. Residual pathways and normalization make very deep stacks trainable, and modern decoder families refine these ingredients with rotary position embeddings, RMS normalization, gated feed-forward networks, grouped-query attention, and mixture-of-experts routing \cite{su2021roformer,touvron2023llama,ainslie2023gqa,deepseek2024v3}.
+This economy has a consequence for our manual. If an obsolete answer occurs frequently in the training text, a model can lower its loss by assigning that answer high probability. The objective contains no field for the effective date of a document. A separate evaluation has to establish factual accuracy and usefulness to the person asking the question~\cite{ouyang2022training}.\index{next-token prediction}\index{self-supervised learning}
 
-Prediction also gives a clean implementation path. The model receives token ids, maps them to embeddings, repeatedly mixes information through attention and feed-forward blocks, and projects the final hidden states to vocabulary logits. Training minimizes cross-entropy between predicted logits and the next token, while generation samples or selects tokens from the resulting distribution. Later chapters derive this computation from tensor shapes and turn the derivations into original implementation exercises.
+In a Transformer, the input at each position supplies a query. Comparing that query with keys at visible positions gives weights for combining their values~\cite{vaswani2017attention}. The pronoun \emph{its} in a manual might depend on a product name many words earlier. The query can draw on the name even when intervening words are unrelated. A feed-forward layer then transforms each position separately. Later chapters examine how rotary positions, normalization, shared keys and sparse routing alter this calculation~\cite{su2021roformer,touvron2023llama,ainslie2023gqa,deepseek2024v3}.
+
+To see what changes at generation time, write a short sequence twice, displacing the lower copy one place to the left. The upper row supplies input IDs. The lower row supplies the next token to predict at each position. Each input ID selects an embedding. The decoder transforms the embeddings and projects each resulting vector onto the vocabulary. These scores, called logits, define a distribution after normalization. During training we know the lower row. During generation we choose a token from the final distribution, append it to the input, and repeat.
 
 \section{Scaling Changed the Research Program}
 \index{scaling law}\index{compute scaling}\index{Chinchilla}
 \label{sec:scaling-changed-program}
 
-Before the modern scaling era, natural language processing was organized around task-specific datasets, architectures, and losses. Scaling-law work reframed the field by showing that loss follows empirical power laws over model size, dataset size, and compute across broad ranges \cite{kaplan2020scaling}. Compute-optimal training then shifted attention from simply increasing parameters to balancing model size and token count, arguing that many early large models were undertrained relative to their compute budgets \cite{hoffmann2022training}. The consequence is practical: a serious training plan must budget parameters, tokens, sequence length, hardware throughput, and data quality together.
+A laboratory with a fixed computing budget can afford a larger model for fewer tokens or a smaller model for more tokens. Empirical power laws describe how held-out loss varied with model size, data and compute within particular families of runs~\cite{kaplan2020scaling}. Hoffmann and colleagues estimated the best allocation at several budgets. Along their estimated optimum, parameter count and training token count increased in roughly equal proportions as the budget grew~\cite{hoffmann2022training}. At one fixed budget the two quantities compete. Confusing these two comparisons reverses the practical advice.
 
-Emergent abilities are the cautionary companion to smooth loss scaling. Wei et al. define an ability as emergent when it is absent in smaller models but present in larger models, so the observed downstream curve looks threshold-like rather than smoothly extrapolated from small-scale behavior \cite{wei2022emergent}. This does not mean the threshold is a universal constant. The apparent onset can move with data quality, model family, prompt format, finetuning, inference method, and metric. Exact-match or accuracy metrics can hide gradual improvements in log probability until a task score suddenly changes. A credible emergence claim should therefore report the full model series, training compute or parameter scale, data and prompt protocol, random baseline, metric choice, uncertainty, and whether smoother quantities such as loss or calibrated likelihood changed before the headline score.
+A smooth change in loss can accompany a sudden change in measured ability~\cite{wei2022emergent}. Imagine a two-answer question scored by greedy exact match. The probability of the correct answer moves from $0.49$ to $0.51$. The loss falls by only $\ln(0.51/0.49)$, about $0.04$ nats, but the score jumps from zero to one. This example shows how a scoring rule can create a threshold. It does not explain every reported transition. To investigate a real one, plot both metrics over the full series of models, repeat the comparison with other prompts, and report uncertainty.
 
-Open model reports made this systems view explicit, although they should be read as technical reports rather than as a substitute for independent replication. LLaMA demonstrated that carefully trained smaller models can be competitive when token budgets and data mixtures are chosen well \cite{touvron2023llama}. Llama 2 expanded the public discussion of pretraining, supervised fine-tuning, preference data, and safety evaluation \cite{touvron2023llama2}. Llama 3 pushed the recipe toward longer context, multilingual coverage, coding, safety models, and extensive post-training \cite{dubey2024llama3}. DeepSeek-V3 and Kimi K2 indicate that frontier-scale open-weight systems increasingly combine mixture-of-experts routing, specialized attention mechanisms, and agentic or coding-oriented post-training, but their claims still require careful benchmark and deployment-context interpretation \cite{deepseek2024v3,kimi2025k2}.
+Follow one horizontal position across the two panels of Figure~\ref{fig:loss-threshold}. The two scores use the same probabilities. Only the rule that converts a distribution to a decision has changed.
 
-Scaling also exposed failure modes. Training loss can improve while benchmark validity degrades through leakage, contamination, or overfitting to public leaderboards \cite{shi2023detecting,xu2024benchmark}. Larger context windows can increase cost faster than they increase robust long-context reasoning. More samples at inference time can improve pass rates while hiding weak calibration or brittle verification. This book therefore treats evaluation as a modeling component, not as an afterthought.
+\begin{figure}[htbp]
+\centering
+\FigThreshold
+\Description{The loss decreases smoothly as the probability increases. The greedy score jumps from zero to one at probability one half.}
+\caption{A binary question scored two ways. The left panel shows negative log probability. The right awards one point to a greedy correct choice, breaking a tie in favor of the correct answer.}\label{fig:loss-threshold}
+\end{figure}
+
+Public technical reports illustrate how engineering teams coordinate these scaling dimensions, though published summaries remain distinct from independently replicated experiments. The first LLaMA report showed that smaller parameter counts achieve strong performance when trained well past prior compute-optimal token ratios on curated mixtures~\cite{touvron2023llama}. Llama 2 documented pretraining alongside iterative supervised fine-tuning, human preference collection, and red-teaming~\cite{touvron2023llama2}. Llama 3 scaled token budgets further while extending context windows, multilingual data, code generation, and post-training pipelines~\cite{dubey2024llama3}. Reports on DeepSeek-V3 and Kimi K2 describe open-weight MoE architectures paired with compressed attention caches and multi-stage post-training for coding and tool use, offering claims that readers should interpret within each report's evaluation setup~\cite{deepseek2024v3,kimi2025k2}.
+
+A better validation loss cannot rescue a test made unreliable by repeated tuning against its answers~\cite{shi2023detecting,xu2024benchmark}. Nor does fitting a longer document into memory establish that a model can use a sentence buried in its middle. Move the same sentence from the beginning to the middle and then to the end, matching the surrounding text and total length. A drop confined to the middle points to a problem that a single context-length figure conceals.
 
 \section{From Base Models to Assistants}
 \index{post-training}\index{instruction tuning}\index{chat model}
 \label{sec:base-to-assistants}
 
-A pretrained base model is not yet an assistant. It has learned broad continuation behavior, but user-facing behavior requires additional training signals that specify what counts as a helpful response. Supervised instruction tuning supplies demonstrations of desired behavior, and \rlhf adds preference rankings so the model can be optimized toward responses humans prefer under a specific annotation protocol \cite{ouyang2022training}. Direct preference optimization and related methods simplify this stage by fitting preferences without an explicit online reinforcement-learning loop, although they still depend on the quality and scope of the preference data \cite{rafailov2023direct}.
+A pretrained base model predicts likely document continuations rather than reliable answers to user requests. Converting a text predictor into an interactive assistant requires post-training objectives that separate plausible prose from helpful responses. Supervised fine-tuning (SFT) trains the model on curated prompt-response demonstrations. Reinforcement learning from human feedback (RLHF) then fits a reward model to human preference rankings and optimizes the generator toward preferred outputs under specific annotation guidelines~\cite{ouyang2022training}. Direct preference optimization (DPO) bypasses explicit reward modeling and online rollout sampling by deriving a closed-form classification loss over paired responses, though outcomes remain bound by preference dataset coverage and annotator bias~\cite{rafailov2023direct}.
 
-Parameter-efficient adaptation changed who can perform this second stage. LoRA freezes the base model and learns low-rank updates inside selected linear layers, which makes adaptation far cheaper than full fine-tuning for many settings \cite{hu2021lora}. QLoRA combines low-rank adaptation with quantized base weights, making instruction tuning feasible on much smaller hardware budgets \cite{dettmers2023qlora}. These methods are not magic compression; they change the trainable subspace, memory footprint, optimizer state, and failure modes. Chapter~\ref{ch:parameter-efficient-adaptation} treats rank, target modules, quantization error, and evaluation as design decisions rather than as fixed defaults.
+Low-rank adaptation (LoRA) freezes the original weight matrices and learns a small correction to selected projections. Only the factors of that correction need gradients and optimizer state~\cite{hu2021lora}. QLoRA also stores the frozen base at low precision~\cite{dettmers2023qlora}. Neither saving eliminates the need to propagate signals through the model. Chapter~\ref{ch:parameter-efficient-adaptation} calculates the savings for one projection and follows the adapter into a serving system.
 
-Assistants also need retrieval and tools when the answer depends on fresh, private, or long-tail knowledge. Retrieval-augmented generation inserts external evidence into the context, while tool-use patterns let the model call search, calculators, databases, or code execution environments \cite{lewis2020retrieval,yao2023react}. These systems trade parametric memory for runtime grounding, but they introduce their own failure modes: retriever recall, reranker precision, context ordering, citation faithfulness, and prompt-injection risk.
+If the manual changes tomorrow, updating an index may be cheaper than fitting new weights. A retrieval system selects passages to place in the prompt. A tool can instead look up the exact product identifier in a database~\cite{lewis2020retrieval,yao2023react}. These interventions leave different traces. When an answer is stale, first ask which version the system fetched, whether the relevant sentence survived truncation, and whether the answer agrees with that sentence.
 
-\section{Reasoning Makes Inference Part of Training}
+\section{Where Test-Time Computation Enters}
 \index{reasoning model}\index{test-time compute}\index{verifier}
 \label{sec:reasoning-inference-training}
 
-Reasoning in \llms is not a single mechanism. Chain-of-thought prompting elicits intermediate natural-language steps, self-consistency samples multiple paths, tree search branches over candidate partial solutions, and verifier-guided methods score or filter reasoning traces \cite{wei2022chain,yao2023tree}. These traces can improve task performance without being faithful causal explanations of the model's internal computation, so they must be evaluated as generated artifacts rather than accepted as transparent reasoning records \cite{lyu2023faithful}. Reasoning-oriented reinforcement learning adds another layer by rewarding correct final answers, verified intermediate steps, or task-specific executable outcomes \cite{deepseek2025r1,wen2025rlvr}. A recurring post-2024 trend is that inference-time compute and training-time incentives must be studied together: some gains come from better policies, while others come from searching, sampling, verifying, or allocating more computation at test time \cite{chen2025reasoning,snell2024scaling,yang2025testtime}.
+An assistant can spend more computation on a question by writing intermediate steps, sampling several solutions or branching from a partial solution~\cite{wei2022chain,yao2023tree}. A generated explanation can be useful to a reader even when it gives a poor account of how the model reached the answer~\cite{lyu2023faithful}. These are different properties and require different tests.
 
-This perspective changes how we teach algorithms such as PPO, DPO, GRPO-style training, process reward models, and Monte Carlo tree search. The book does not present reinforcement learning as a detached prerequisite followed by an unrelated \rlhf recipe. Instead, it follows the sequence-level control problem: what is being rewarded, what distribution is being constrained, what verifier is trusted, and how much extra computation is spent at inference time.
+A verifier can participate twice. During training, feedback from a test or an answer key can change the policy through reinforcement learning with verifiable rewards~\cite{deepseek2025r1,wen2025rlvr}. At inference, a verifier can rank answers produced by fixed weights~\cite{chen2025reasoning,snell2024scaling,yang2025testtime}. To distinguish these effects, evaluate both policies with the same sampling budget, then repeat with the verifier disabled.
+
+Suppose that one of four candidates quotes the right page limit. A test that awards credit whenever any candidate succeeds records a success. A user receives just one answer. Without a rule for choosing among the four, the test has left out the last step of the task. Chapter~\ref{ch:reasoning-test-time-compute} quantifies that gap.
 
 \section{A Roadmap for the Book}
 \index{curriculum}\index{systems view}
 \label{sec:roadmap}
 
-Part I defines the foundation: what is being modeled, how text becomes tokens, how corpora become training signals, and why provenance matters. Part II builds the architecture and systems spine, moving from attention and GPT-style decoders to LLaMA-class blocks, optimization, distributed training, and inference serving. Part III studies adaptation through instruction tuning, synthetic data, LoRA, QLoRA, domain adaptation, and multilingual specialization. Part IV covers retrieval, tools, agents, preference learning, reasoning, multimodality, evaluation, safety, and governance.
+Part I follows a document from its source to the targets used for training. Part II follows those targets through a Transformer, an optimizer and a distributed training run, then follows a request through a serving system. Part III asks what to change when a pretrained model fails a particular user. Part IV examines retrieval, tools, preference learning, reasoning, multimodal generation and evaluation.
 
-The intended reading discipline is simple. Each chapter starts from a concrete problem, states the mathematical object being optimized, connects the object to implementation, and then asks how the claim would be evaluated. That discipline is the main defense against treating slides, benchmark tables, or model cards as self-evident truth. The goal is not to memorize the names of model families; it is to understand why a modeling choice works, when it fails, and how to test it in a reproducible system.
+A reader building a decoder can start with the two shifted rows above and follow them through Chapters 2--8. A reader evaluating an assistant can begin with the four runs in Figure~\ref{fig:llm-lifecycle-stack}, then use Chapters 11, 12, 14 and 16 to decide which intervention deserves credit. Both paths lead to the same experiment record in the appendix.
 
-\section{A Publication-Grade Reading Protocol}
+\section{How to Read a Model Report}
 \index{primary source}\index{reproducibility}\index{provenance}
 \label{sec:publication-grade-reading-protocol}
 
-A high-quality model book should teach readers how to interrogate claims. For any new model report, read the artifact as a tuple
+A model report often describes the network in detail while compressing the evaluation setup into a footnote. To recover what was actually compared, record the system as
 \begin{equation}
   \mathcal{R} =
   (D, \tau, A, O, S, P, I, E, G),
 \end{equation}
-where $D$ is the data mixture, $\tau$ the tokenizer and templates, $A$ the architecture, $O$ the optimization recipe, $S$ the training system, $P$ the post-training process, $I$ the inference system, $E$ the evaluation evidence, and $G$ the governance constraints. A claim about capability is under-specified if any component is missing. For example, a long-context score without $I$ says little about KV-cache cost or scheduler feasibility; a reasoning score without $P$ and $I$ hides whether the gain came from reinforcement learning, longer traces, more samples, or a stronger verifier.
+where $D$ denotes the data mixture, $\tau$ the tokenizer and templates, $A$ the architecture, $O$ the optimization procedure, $S$ the training system, $P$ the post-training procedure, $I$ the inference system, $E$ the evaluation protocol, and $G$ the constraints on use. Each field matters to some questions more than to others. Estimating the cost of a million-token prompt requires the cache layout in $I$. Attributing an improvement in mathematical reasoning to training requires information about both $P$ and $I$.
 
-This protocol also explains why figures in this book are original synthesis diagrams rather than copied architecture art from papers. The purpose of a textbook figure is not to reproduce a model card screenshot; it is to expose the invariant structure that lets readers compare GPT decoders, MoE systems, RAG pipelines, multimodal connectors, and reasoning-time controllers under a single analytic vocabulary. When a diagram is inspired by a paper or system report, the caption cites the source; the drawing itself is a new explanatory abstraction.
+Return to the manual. The statement ``the new assistant answered correctly'' records one observation. A more useful report names the document revision, fixes the question and weights, varies access to the document, and records the selected answer alongside its supporting sentence. If the answer changes when we replace the relevant sentence, we can design the next test. If it stays the same, we know which intermediate records to inspect.
 
 \section{Key Terms}
 \label{sec:chapter-one-key-terms}
 
 \begin{description}[Inference budget]
-\item[Base model] A pretrained model before instruction tuning, preference optimization, or task-specific adaptation.
-\item[Context length] The number of tokens available to condition the model during a forward pass.
-\item[Inference budget] The computation spent after a prompt is received, including decoding, retrieval, search, verification, and tool use.
-\item[Perplexity] The exponential of average negative log-likelihood under a language model, useful for comparing models only when tokenization and evaluation data are controlled.
-\item[Post-training] Training after base pretraining, including SFT, preference optimization, safety tuning, and domain adaptation.
+\item[Base model] A pretrained language model prior to supervised instruction tuning, preference optimization, or task-specific adaptation.
+\item[Context length] The maximum number of tokens a model conditions on within a single forward pass.
+\item[Inference budget] The total computation expended after receiving a prompt, encompassing token decoding, document retrieval, multi-path sampling, verification, and external tool execution.
+\item[Perplexity] The exponential of average token-level negative log-likelihood, valid for direct model comparison only under identical tokenization and evaluation text.
+\item[Post-training] Optimization stages applied after base pretraining, including supervised fine-tuning, preference learning, reinforcement learning with verifiable rewards, safety tuning, and domain adaptation.
 \end{description}
 
 \section{Exercises}
 \label{sec:chapter-one-exercises}
 
 \begin{enumerate}
-\item Write the causal factorization and cross-entropy loss for a batch with shape $B \times T$. State which tokens should be masked for a chat-style SFT example.
-\item Pick two rows from Table~\ref{tab:axes-of-largeness}. For each row, describe one benchmark result that could improve while the real system becomes worse.
-\item Explain why a model with fewer total parameters can be more expensive to serve than a larger model under a different context length or KV-cache layout.
-\item Design a provenance checklist for one dataset, one code repository, one figure, and one model checkpoint before they can be used in this book.
-\item Give an example where a chain-of-thought answer is correct but the explanation is not a faithful record of the underlying computation.
+\item Write the exact tensor shapes, causal factorization, and masked cross-entropy loss function for a token batch of shape $B \times T$. Specify a binary mask matrix identifying which prompt and response tokens contribute gradients during single-turn chat SFT.
+\item Select two scale dimensions from Table~\ref{tab:axes-of-largeness}. For each dimension, construct a concrete evaluation scenario where a headline benchmark metric increases while production latency, factual accuracy, or deployment reliability degrades, and specify a diagnostic metric that exposes the regression.
+\item Two assistants share a checkpoint. One reads four passages and samples once. The other reads none and samples four times. Design the two missing comparisons and state which quantity each estimates.
+\item Choose a training corpus, a tokenizer and a checkpoint. For each, specify a version identifier and one record needed to trace a disputed answer back to its source.
+\item\label{ex:guided-01} A correct answer has probability $0.49$ and the only alternative has probability $0.51$. Compare greedy accuracy, expected sampling accuracy and log loss before and after interchanging the probabilities.~\hyperref[sol:guided-01]{\textcolor{Sea}{\textit{Solution}}}.
 \end{enumerate}

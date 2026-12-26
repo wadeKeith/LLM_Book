@@ -18,8 +18,8 @@ BOOK_DIR = ROOT / "book"
 PROOFING_NOTE = ROOT / "notes" / "proofing_plan.md"
 
 EXPECTED_PAGES = {
-    "English": 238,
-    "Chinese": 308,
+    "English": 264,
+    "Chinese": 279,
 }
 ALLOWED_STATUSES = {"Planned", "In review", "Reviewed"}
 
@@ -123,8 +123,8 @@ def required_snippets(text: str, errors: list[str]) -> str:
     snippets = (
         "Full-Manuscript Proofing Plan",
         "make proofing-plan-check",
-        "English `book.pdf`: 238 pages.",
-        "Chinese `book_zh.pdf`: 308 pages.",
+        "English `book.pdf`: 264 pages.",
+        "Chinese `book_zh.pdf`: 279 pages.",
         "Current Rendered Text Fingerprints",
         "This plan marks the proofread complete",
         "Status Legend",

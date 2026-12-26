@@ -1,31 +1,149 @@
-\chapter{Appendix: Reproducibility and Notation Conventions}
+\chapter{Notation, Experiment Records and Solutions}
 \label{app:reproducibility}
 
 \section{Notation}
-Vectors are written in bold lowercase, matrices in uppercase, and tensors with named shapes when ambiguity would otherwise obscure the implementation. Sequence length is denoted by $T$, hidden width by $d_{\mathrm{model}}$, attention heads by $h$, and vocabulary size by $V$.
+A batch contains $B$ sequences of length $T$. The model width is $d_{\mathrm{model}}$, often abbreviated to $d$, and the vocabulary contains $V$ entries. We use $H$ for a head count and reserve $h$ for a hidden vector or a head index where indicated. The subscripts on $H_q$ and $H_{\mathrm{kv}}$ distinguish query heads from key-value heads. In a sequence, $x_{<t}$ excludes position $t$ and $x_{\le t}$ includes it.
+
+An expression such as $XW$ treats token vectors as rows. In formulas for a single projection we also use $Wx$ with a column vector. Transpose the weight when moving between conventions. A byte count uses GB for $10^9$ bytes and GiB for $2^{30}$ bytes. A rate in FLOP/s measures operations per second. A count in FLOPs measures operations.
 
 \section{Experiment Records}
-Every executable experiment in the final manuscript should be accompanied by a compact run card. Table~\ref{tab:run-card-template} gives the minimum record. A chapter may add task-specific fields, but it should not omit the identity, data, execution, evaluation, and failure-analysis fields.
+A useful experiment record lets another person reconstruct one example, one update and one reported number. Table~\ref{tab:run-card-template} lists the fields. For a hand calculation, replace software and hardware details by the assumptions that determine the result.
 
-\begin{table}
-\caption{Minimum run-card fields for reproducible manuscript experiments.}\label{tab:run-card-template}
-\begin{tabular}{p{0.24\textwidth}p{0.66\textwidth}}
+\begin{table}[htbp]
+\caption{A compact experiment record. The last column shows what a second reader should be able to recover.}\label{tab:run-card-template}
+\TableSetup{4}
+\begin{tabular}{@{}L{.24}L{.36}L{.40}@{}}
 \toprule
-Field group & Required content \\
+\TableHead{Field group} & \TableHead{Record} & \TableHead{Reconstruction test} \\
 \midrule
-Run identity & Code version, configuration file, and command or notebook entrypoint \\
-Data contract & Dataset name, data version, license or provenance note, split, filtering, and contamination checks \\
-Tokenization & Tokenizer version, special tokens, chat template, truncation, packing, and label-mask policy \\
-Model contract & Model configuration, checkpoint source, adapter or quantization state, and context-length assumption \\
-Optimization & Optimizer, learning rate schedule, batch size, precision, gradient accumulation, random seed policy, and stopping rule \\
-Execution & Hardware, software stack, expected runtime, memory budget, checkpoint cadence, and resume semantics \\
-Evaluation & Validation set, primary metric, secondary regression metrics, decoding or scoring settings, and uncertainty estimate \\
-Failure analysis & Known failure modes, representative failed examples, safety or privacy caveats, and conclusion supported by the evidence \\
+\RowKey{Run identity} & Code version, configuration and command & Recover the exact entry point. \\
+\addlinespace[2pt]
+\RowKey{Data contract} & Data version, license or provenance, split and exclusions & Locate an input and its duplicate group. \\
+\addlinespace[2pt]
+\RowKey{Tokenization} & Tokenizer, chat template, special IDs and masks & Rebuild one row of inputs and labels. \\
+\addlinespace[2pt]
+\RowKey{Model contract} & Model configuration, weights and adapters & Match shapes and trainable parameters. \\
+\addlinespace[2pt]
+\RowKey{Optimization} & Optimizer, learning rate, batch size, precision and seed & Recompute the next learning rate. \\
+\addlinespace[2pt]
+\RowKey{Execution} & Hardware, runtime, checkpoint and resume policy & Recover the next batch after a restart. \\
+\addlinespace[2pt]
+\RowKey{Evaluation} & Validation set, metric, decoding rule and uncertainty & Reproduce the denominator and score. \\
+\addlinespace[2pt]
+\RowKey{Failure analysis} & Failure modes, examples and conclusion & Find a case outside the claim's scope. \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-For short exercises, the run card can be a paragraph rather than a separate artifact. The important point is that another reader can identify the code version, data version, tokenizer and chat template, model configuration, random seed policy, optimizer, learning rate, batch size, precision, hardware, expected runtime, checkpoint and validation protocol, primary metric, observed failure modes, and the conclusion drawn from the run.
+For a computational run, record the code version, command, data version and license or provenance, tokenizer and chat template, model configuration and random seed policy. Include the optimizer, learning rate, batch size, precision, hardware, expected runtime, checkpoint schedule and resume behavior. Name the validation set, primary metric, regression metrics, failure modes and supported conclusion.
+
+For example, consider the cache calculation in Chapter~\ref{ch:inference-serving}. The unit is a stored token in one sequence. The model has 32 layers, eight KV heads and head width 128. Each element occupies two bytes. A pool of 40 GiB can store 327,680 positions before overhead. The conclusion is a bound on payload. A claim about response latency would require a timed workload, a specified arrival process and a service implementation.
+
+\section{Selected Solutions}
+
+These worked checks use the numbering within each chapter. For open-ended exercises, they show one way to test the claim. Select an exercise number to return to the question.
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-01}
+\hyperref[ex:guided-01]{\textbf{\color{Sea}Chapter 1, Exercise 5}}\quad With probability $0.49$ on the correct answer, the greedy decoder chooses the other answer. Its score is zero. Sampling succeeds with probability $0.49$, and the loss on the correct token is $-\ln(0.49)\approx0.713$ nats. After the swap the three quantities become one, $0.51$ and about $0.673$ nats. A change of two percentage points in expected sampling accuracy flips the entire greedy score on this item.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-02}
+\hyperref[ex:guided-02]{\textbf{\color{Sea}Chapter 2, Exercise 2}}\quad In millions of tokens, the expected exposures are $1000(0.4,0.3,0.3)=(400,300,300)$. Divide each entry by the available number of positions in that source to get $(20,1.5,0.15)$ equivalent passes. The smallest collection appears most often per available position. This flags a reason to check memorization. Its actual extent also depends on duplication within the collection and the sampling rule.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-03}
+\hyperref[ex:guided-03]{\textbf{\color{Sea}Chapter 3, Exercise 1}}\quad Each head has width $768/12=64$. After splitting the heads, queries, keys and values each have shape $(8,12,1024,64)$. Transposing the last two axes of the keys produces scores of shape $(8,12,1024,1024)$. The weighted values return to $(8,12,1024,64)$. Move the head axis next to the feature axis before reshaping to $(8,1024,768)$. Materializing the scores alone in two-byte precision costs 192 MiB.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-04}
+\hyperref[ex:guided-04]{\textbf{\color{Sea}Chapter 4, Exercise 1}}\quad Number the tokens from zero through sixteen. The first example uses input indices 0--7 and targets 1--8. The second uses inputs 8--15 and targets 9--16. Both masks have eight ones. Index eight occurs in both examples but is a target only once. Starting the second window at nine would omit the prediction from eight to nine.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-05}
+\hyperref[ex:guided-05]{\textbf{\color{Sea}Chapter 5, Exercise 5}}\quad There are $16\times8192=131{,}072$ cached positions. Multiply by two tensors, 32 layers, 128 coordinates and two bytes. This gives 2 GiB per KV head across the batch. Multiplying by 32, eight or one gives 64 GiB for MHA, 16 GiB for GQA and 2 GiB for MQA. The model weights and allocator overhead are outside these figures.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-06}
+\hyperref[ex:guided-06]{\textbf{\color{Sea}Chapter 6, Exercise 2}}\quad The batch contains $4\times4096\times16\times128=33{,}554{,}432$ positions. Using the final partial batch gives 8,941 updates for 300 billion positions. Doubling $T$ doubles the batch and reduces the update count to 4,471. Dense attention compares four times as many position pairs per full update, but the run now needs about half as many updates. Its attention work therefore roughly doubles over the fixed token budget.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-07}
+\hyperref[ex:guided-07]{\textbf{\color{Sea}Chapter 7, Exercise 3}}\quad The ideal idle fractions are $7/39\approx17.95\%$ and $7/15\approx46.67\%$. At fixed global batch size, more microbatches mean smaller matrix products and more transfers to schedule. Under a fill-and-drain schedule, keeping the microbatch size fixed instead increases the number of examples in the update and the activations awaiting backpropagation. State which size you held fixed before estimating the memory penalty.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-08}
+\hyperref[ex:guided-08]{\textbf{\color{Sea}Chapter 8, Exercise 1}}\quad For each token the cache uses $2\times32\times8\times128\times2=131{,}072$ bytes. There are $24\times4096=98{,}304$ active tokens. Their product is 12,884,901,888 bytes, or 12 GiB. With one KV head the payload is 1,610,612,736 bytes, or 1.5 GiB. The eightfold reduction applies only to the KV tensors.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-09}
+\hyperref[ex:guided-09]{\textbf{\color{Sea}Chapter 9, Exercise 1}}\quad Represent the system, two users and two assistant replies by $S,U_1,A_1,U_2,A_2$. Supervise both replies and their closing markers, giving the five spans weights $(0,0,1,0,1)$. Within a reply span, keep the role prefix at zero. For final-turn-only training the span weights become $(0,0,0,0,1)$. In both versions earlier replies remain visible. Shift these target weights when aligning them with the logit rows.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-10}
+\hyperref[ex:guided-10]{\textbf{\color{Sea}Chapter 10, Exercise 1}}\quad The dense projection has $4096^2=16{,}777{,}216$ entries. The two factors contain $8192r$. At ranks four, eight, sixteen and sixty-four the counts are 32,768, 65,536, 131,072 and 524,288. At rank sixteen the factors occupy one part in 128 of the dense matrix. This is the size of the update. An unmerged model also retains the base matrix.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-11}
+\hyperref[ex:guided-11]{\textbf{\color{Sea}Chapter 11, Exercise 7}}\quad Two data explanations are repeated manuals and loss of dialogue examples from the mixture. Two objective explanations are scoring all document tokens instead of assistant spans and giving long explanations much more weight than short instructions. Fix the evaluation template first. Compare a deduplicated mixture, a replay mixture and two masking rules on the same held-out conversations before attributing the change to forgetting.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-12}
+\hyperref[ex:guided-12]{\textbf{\color{Sea}Chapter 12, Exercise 5}}\quad Take two equally likely passages with conditional token probabilities $(0.8,0.2)$ and $(0.2,0.8)$ for a two-token answer. RAG-Sequence gives $(0.16+0.16)/2=0.16$. RAG-Token gives $0.5\times0.5=0.25$. A revision number and its limit should usually come from one consistent manual. Comparing two editions can legitimately require one passage from each.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-13}
+\hyperref[ex:guided-13]{\textbf{\color{Sea}Chapter 13, Exercise 4}}\quad For one prompt, write $q_y$ for the reference probabilities. With a multiplier $\lambda$ on $\sum_y\pi_y-1$, stationarity gives $r_y-\beta(\log(\pi_y/q_y)+1)+\lambda=0$. Exponentiate and normalize to obtain $\pi_y=q_y\exp(r_y/\beta)/Z$. Solving again for $r_y$ adds $\beta\log Z$ to the scaled log ratio. Subtract rewards for two answers to the same prompt and this common term disappears.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-14}
+\hyperref[ex:guided-14]{\textbf{\color{Sea}Chapter 14, Exercise 6}}\quad For rewards $(1,2,2,3)$ the mean is two and the population standard deviation is $1/\sqrt{2}$. With a negligible stabilizer, the advantages are $(-\sqrt{2},0,0,\sqrt{2})$. For four identical scores the centered numerators all vanish. With a positive stabilizer the four advantages are zero. A separate regularization term may still contribute a gradient.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-15}
+\hyperref[ex:guided-15]{\textbf{\color{Sea}Chapter 15, Exercise 3}}\quad Each view has $336/14=24$ patches on a side. Five views produce $5\times24^2=2{,}880$ positions. A disjoint two-by-two merger reduces this to $5\times12^2=720$. Count any image separators separately. For an assistant-only text loss, the projected visual embeddings condition the answer while their own positions are excluded as prediction targets.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-16}
+\hyperref[ex:guided-16]{\textbf{\color{Sea}Chapter 16, Exercise 4}}\quad Suppose a blinded comparison yields eleven wins, five losses and four ties on twenty independent questions. Giving a tie half credit produces $(11+4/2)/20=0.65$. Discarding ties gives $11/16=0.6875$ and answers a different question. For the first convention, resample twenty complete question records with replacement, recompute the score, and use the 2.5th and 97.5th percentiles of the replicate scores. Retain both answers within each draw.\par
+\end{samepage}
+
+\Needspace{7\baselineskip}
+\begin{samepage}
+\medskip\par\noindent\phantomsection\label{sol:guided-17}
+\hyperref[ex:guided-17]{\textbf{\color{Sea}Chapter 17, Exercise 1}}\quad Use one decoder layer and four known tokens. Compare its final logits with and without a three-token prefix cache. Account for $2H_{\mathrm{kv}}d_h\,s$ bytes per stored token for this layer. First shift the final query's logical position by one while preserving its content. Then restore the position and change the mask alignment. The two failures may leave the tensor shapes unchanged. Their visible key sets distinguish them.\par
+\end{samepage}
 
 \section{Source Provenance}
-The manuscript prose is original and cites public primary sources for research claims. It does not include copied third-party code, slide text, dataset rows, model outputs, or figures. Exercises are written as specifications that readers can implement themselves; when an exercise is inspired by a public project or paper, the relevant source is cited in the chapter bibliography.
+The examples are original. The bibliography identifies public primary sources for research claims. This appendix does not include copied data records, source code or third-party figures. Exercises specify observations that readers can reproduce or challenge. When a published method motivates an exercise, it is cited in the relevant chapter.

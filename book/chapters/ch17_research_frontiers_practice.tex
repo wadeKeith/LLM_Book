@@ -1,158 +1,127 @@
 \chapter{Research Frontiers and Practice Roadmap}
 \label{ch:research-frontiers-practice}
 
-\abstract{This chapter connects the preceding technical material to a durable research and engineering roadmap. It emphasizes from-scratch implementation, data pipelines, resource accounting, emerging frontier model designs, reasoning reinforcement learning, adaptive test-time compute, multimodal and generative systems, agentic systems, and the operational evidence needed to turn new papers into dependable systems.}
+\abstract{A paper reports faster inference after changing both an attention kernel and a batching policy. How much of the gain should survive in a different service? This final chapter turns that question into a sequence of experiments. A small numerical test checks the implementation, a paired comparison isolates the changes, and a workload replay tests the proposed use. The same approach extends to reasoning budgets, long contexts, multimodal generation and action policies.}
 
-\paragraph{Chapter contract.} The reader should leave this chapter able to read frontier papers through the lifecycle built in earlier chapters, extract reproducible claims, map them to implementation and measurement work, and decide which ideas are durable enough to enter a curriculum or system roadmap.
+\paragraph{Learning objectives.} By the end of this chapter, you should be able to turn a published claim into a minimal reproduction, estimate the interaction between two engineering changes, identify a measurement that would contradict the proposed mechanism, and state how far a result can be generalized.
 
-\section{Why Frontier Practice Changes the Curriculum}
+\section{Which Change Made the System Faster?}
 \index{frontier model}\index{research roadmap}
 \label{sec:why-frontier-chapter}
 
-The preceding chapters explain the main lifecycle of a large language model: data, tokenization, architecture, pretraining, distributed systems, inference, adaptation, retrieval, alignment, reasoning, multimodality, generation, and evaluation. That lifecycle is stable enough to teach, but the frontier is not stable enough to freeze. The most important lesson from recent systems is that research progress often comes from changing the interface between chapters. A model report may describe an architectural change, but the observed gain may depend on the data mixture, optimizer, post-training recipe, evaluation harness, inference budget, and serving stack. A deployment result may look like an application result while actually being a systems result.
+Imagine that a team has one afternoon to decide whether to investigate a new serving method. The paper reports higher throughput, but its system changes both an attention kernel and a batching policy. Porting the whole system might reproduce the number without explaining it. A smaller experiment could reveal which change matters on the team's own workload.
 
-The unifying discipline is experimental falsifiability. A serious practitioner should be able to state the objective, implement a minimal version, account for compute and memory, measure data quality, run scaling or ablation experiments, report inference cost, and explain how the measurement could be wrong. Stanford's CS336, \emph{Language Modeling from Scratch}, makes this discipline explicit by organizing the course around tokenization, PyTorch and resource accounting, architecture and hyperparameters, attention alternatives and mixture-of-experts, GPUs and kernels, parallelism, scaling laws, inference, evaluation, data processing, and alignment or reasoning RL \cite{stanfordcs3362026}. The same standard applies here: a chapter is complete only when the reader can connect a concept to an implementation, a measurement, and a failure mode.
+Stanford's CS336 makes implementation and resource accounting part of the study of language models~\cite{stanfordcs3362026}. Carry that habit into paper reading. Write one sentence stating what a method changes, one prediction about a measured quantity and one observation that would contradict the explanation. For our example the prediction might concern memory traffic during long prefills. A throughput gain confined to short requests would then call for a different explanation.
 
-Figure~\ref{fig:frontier-practice-loop} summarizes the evidence loop for adding frontier claims to a durable curriculum.
+The four runs in Figure~\ref{fig:frontier-practice-loop} separate the two changes. Let $y_A$ through $y_D$ denote output tokens per second on the same replay, with the same quality requirement. At the old batching policy the kernel effect is $y_B-y_A$. At the new policy it is $y_D-y_C$. Their difference, $(y_D-y_C)-(y_B-y_A)$, estimates the interaction on this scale.
 
-\begin{figure}[t]
+Suppose the four hypothetical rates are 100, 110, 120 and 150 tokens per second. The two kernel effects are 10 and 30. The interaction is 20. The combined improvement of 50 cannot be attributed to the kernel alone. Repeat the trials in varied order, warm up the devices and record the latency distribution. The largest rate may occur at an unacceptable cost to the slowest requests.
+
+\begin{figure}[htbp]
 \centering
-\resizebox{\textwidth}{!}{%
-\begin{tikzpicture}[node distance=0.85cm and 0.9cm]
-\node[llmblock, text width=0.17\textwidth] (paper) {paper claim\\what changed};
-\node[llmblock, right=of paper, text width=0.17\textwidth] (minimal) {minimal system\\what reproduces it};
-\node[llmblock, right=of minimal, text width=0.17\textwidth] (measure) {measurement\\quality, cost, risk};
-\node[llmblock, right=of measure, text width=0.17\textwidth] (release) {system decision\\ship, study, reject};
-\node[llmnote, below=0.75cm of minimal, text width=0.48\textwidth] (invariants) {Durable invariants: data provenance, objective, architecture, optimizer, runtime, evaluation, governance.};
-\draw[llmarrow] (paper) -- (minimal);
-\draw[llmarrow] (minimal) -- (measure);
-\draw[llmarrow] (measure) -- (release);
-\draw[llmarrow] (release.north) .. controls +(0,0.9) and +(0,0.9) .. node[above, font=\scriptsize] {new evidence} (paper.north);
-\draw[llmdash] (invariants.north west) -- (minimal.south);
-\draw[llmdash] (invariants.north east) -- (measure.south);
-\end{tikzpicture}
-}%
-\Description{Evidence-loop diagram from paper claim to minimal system, measurement, and system decision, with durable invariants for data, objective, architecture, optimizer, runtime, evaluation, and governance.}
-\caption{Frontier practice is a loop from claim to minimal reproduction to measurement to system decision. Novel model names change quickly; the evidence loop should not.}
-\label{fig:frontier-practice-loop}
+\FigAblation
+\Description{Runs A through D combine old and new kernels with old and new batching. Each vertical comparison in a matched pair changes one factor.}
+\caption{Two changes require four configurations. Compare B with A and D with C to estimate the kernel effect under each batching policy. Compare these two differences to test for interaction.}\label{fig:frontier-practice-loop}
 \end{figure}
 
-\section{Scope of the Roadmap}
+\section{What a Small Experiment Can Show}
 \index{foundation model}\index{post-training pipeline}\index{deployment evaluation}
 \label{sec:coverage-audit}
 
-The roadmap covers the canonical decoder-only \transformer stack, LLaMA-class design, pretraining optimization, distributed training, inference serving, supervised instruction tuning, PEFT, domain adaptation, RAG, context engineering, typed memory, preference learning, reasoning, multimodality, generative foundation models, action interfaces, evaluation, safety, and governance. It also includes provenance and contamination concerns because modern foundation-model evidence is incomplete without them.
+This chapter follows one decision from a small reproduction to a larger test. A small decoder can expose a wrong mask, a faulty gradient reduction or a cache offset error. It cannot establish how a cluster will behave under a changing mixture of requests. State which part of the claim survives each change of scale.
 
-Splitting the field into separate treatments of LLMs, multimodal understanding, image/video generation, embodied agents, and governance would allow more local depth, but it would hide the central engineering fact: modern foundation-model work is a coupled lifecycle. The curriculum should therefore keep those topics connected. Multimodality changes context construction and serving; reasoning changes post-training and inference budgets; MoE changes training stability and schedulers; synthetic media changes evaluation and provenance; agents change safety and rollback.
+The same distinction applies outside text generation. A visual connector can reduce the number of vectors sent to a decoder while also dropping small print. A reasoning policy can improve the chance that some sample is correct while leaving the selected answer unchanged. Choose a paired outcome that would expose the lost information as well as the resource saved.
 
-First, implementation assignments should remain central. A modern reader benefits from writing a tokenizer, a small GPT, a masked SFT collator, a LoRA adapter, a retrieval evaluator, and a tiny verifier loop. These exercises should report not only task accuracy but also memory, FLOPs, tokens per second, and failure examples. The point is not to reproduce frontier scale. It is to make the invariants visible before scale hides them.
+Building minimal prototypes exposes these cross-stage dependencies before cluster scale masks them. Coding a byte-pair tokenizer, a small autoregressive Transformer, a masked SFT data collator, a low-rank adaptation (LoRA) layer, a retrieval scorer, and a basic verifier loop clarifies how tensors move through memory. Record task accuracy alongside peak memory, floating-point operations (FLOPs), throughput in tokens per second, and specific error traces. Small-scale experiments isolate mathematical invariants cheaply, giving you a clean baseline for selecting your first larger reproduction study.
 
-Second, systems analysis must keep expanding toward disaggregated inference and sparse models. Frontier serving increasingly adds mixture-of-experts routing, expert parallelism, prefill-decode disaggregation, cross-cluster routing, and heterogeneous resource allocation. The Frontier simulator paper is a useful example of how serving research is moving from dense co-located models to MoE and disaggregated designs \cite{feng2025frontier}. A practical systems chapter should ask how model architecture changes the scheduler, not only how the scheduler serves a fixed model.
+Systems analysis must likewise expand to cover disaggregated inference and sparse routing. Production clusters increasingly combine MoE routing, expert parallelism, separate prefill and decode pools, cross-cluster networking, and heterogeneous accelerators. The Frontier simulator report demonstrates how serving bottlenecks shift when teams move from dense co-located weights to sparse, disaggregated layouts~\cite{feng2025frontier}. When evaluating a new backbone, ask how its layer topology constrains the request scheduler rather than assuming a fixed serving engine.
 
-Third, the multimodal and generative chapter should be kept current. Qwen3-VL reports 256K-token long-context comprehension across text and interleaved multimodal inputs, stronger video and visual reasoning, and explicit temporal alignment mechanisms \cite{qwen2025qwen3vl}. Qwen3-Omni pushes the interface further by unifying text, image, audio, and video understanding with speech generation and low-latency streaming considerations \cite{qwen2025qwen3omni}. Janus-Pro, MMaDA, Dream 7B, Sora-style video generation, AR-Omni, RT-2, and OpenVLA show that the field is no longer only about attaching a vision encoder to a chatbot \cite{chen2025januspro,yang2025mmada,ye2025dream7b,openai2024sora,cheng2026aromni,brohan2023rt2,kim2024openvla}. The conceptual lesson is that multimodality and generation change context construction, objective choice, latency, action safety, privacy, evaluation, and product contracts.
+Multimodal perception and media synthesis show similar architectural coupling. The Qwen3-VL report describes 256K-token context processing over interleaved text and visual streams alongside explicit temporal alignment for video reasoning~\cite{qwen2025qwen3vl}. Qwen3-Omni extends this interface by combining text, image, audio, and video inputs with low-latency streaming speech output~\cite{qwen2025qwen3omni}. Systems such as Janus-Pro, MMaDA, Dream 7B, Sora-class video generators, AR-Omni, RT-2, and OpenVLA demonstrate that multimodal design reaches well beyond bolting a frozen vision encoder onto a text decoder~\cite{chen2025januspro,yang2025mmada,ye2025dream7b,openai2024sora,cheng2026aromni,brohan2023rt2,kim2024openvla}. Unifying perception, synthesis, and physical control directly alters token framing, training losses, tail latency, safety interlocks, privacy filtering, and user-facing service guarantees.
 
-Fourth, the alignment and reasoning chapters should track the shift from preference imitation toward verifiable reinforcement learning and adaptive inference. DeepSeek-R1 showed that reasoning behavior can be incentivized through large-scale RL on verifiable tasks without relying entirely on human-written reasoning traces \cite{deepseek2025r1}. Qwen3 reports model families with reasoning and non-reasoning modes, multilingual breadth, and open release practices \cite{yang2025qwen3}. Kimi K2 frames open-weight progress around agentic coding, tool use, long context, sparse MoE, and post-training for agent behavior \cite{kimi2025k2}. Surveys of RL for LLMs now treat PPO, DPO, GRPO, RLHF, RLAIF, and RLVR as one broader design space rather than isolated recipes \cite{srivastava2025rlsurvey}.
+Post-training methods have shifted as well, moving from pure preference imitation toward verifiable reinforcement learning and adaptive test-time compute. The DeepSeek-R1 report demonstrated that large-scale RL over verifiable tasks can elicit multi-step reasoning without relying exclusively on human-authored reasoning traces~\cite{deepseek2025r1}. Qwen3 reports open-weight model families supporting switchable reasoning and direct-response modes across multiple languages~\cite{yang2025qwen3}. Kimi K2 targets agentic coding, tool invocation, long-context recall, and sparse MoE scaling through specialized agent post-training~\cite{kimi2025k2}. Recent RL surveys consequently analyze proximal policy optimization (PPO), direct preference optimization (DPO), group-relative policy optimization (GRPO), RL from human or AI feedback (RLHF, RLAIF), and RL with verifiable rewards (RLVR) within a single algorithmic design space~\cite{srivastava2025rlsurvey}.
 
 \section{From-Scratch Practice as a Research Method}
 \index{from-scratch implementation}\index{replication}\index{ablation}
 \label{sec:from-scratch-practice}
 
-From-scratch practice is not nostalgia. It is a defense against cargo-cult model building. A reader who has implemented byte-pair encoding understands why token fertility affects multilingual performance. A reader who has written attention kernels, even in simplified form, understands why shape conventions and memory layout matter. A reader who has profiled a training step understands why global batch size, activation checkpointing, optimizer state, and communication overlap cannot be chosen independently.
+Writing core components from scratch prevents blind copying of published recipes. Implementing byte-pair encoding firsthand reveals how subword segmentation inflates token counts---known as token fertility---and degrades throughput on non-Latin scripts. Writing a simplified attention kernel clarifies how tensor strides and SRAM tiling govern memory bandwidth. Profiling a single backward pass demonstrates why global batch size, activation checkpointing, optimizer state sharding, and communication overlap must be tuned together.
 
-The minimal implementation path should look like this. Start with a tokenizer and record its behavior on English, code, math, and non-Latin scripts. Build a small decoder-only model and validate tensor shapes, mask semantics, residual connections, and initialization. Train on a small corpus and inspect loss by data source. Add sampling and observe how temperature, top-$p$, repetition penalties, and stop tokens change outputs. Add resource accounting: parameter count, activation memory, optimizer memory, FLOPs, arithmetic intensity, tokens per second, and wall-clock cost. Then add one systems optimization at a time: fused attention, mixed precision, gradient checkpointing, data parallelism, or tensor parallelism.
+A disciplined first reproduction project follows a clear sequence. Train a tokenizer and measure compression ratios across English prose, source code, symbolic math, and non-Latin scripts. Assemble a small decoder-only Transformer, verifying tensor shapes, causal masks, residual scaling, and weight initialization. Fit the model on a small multi-domain corpus while logging cross-entropy loss per source. Implement decoding loops to test how temperature, top-$p$ nucleus filtering, repetition penalties, and stop sequences reshape output distributions. Next, instrument full resource accounting by logging parameter counts, activation bytes, optimizer states, FLOPs, arithmetic intensity (FLOPs per byte transferred), tokens per second, and wall-clock time. Introduce systems optimizations one by one, testing fused attention, mixed precision, gradient checkpointing, data parallelism, and tensor parallelism in isolation.
 
-Only after that path is clear should the reader study large model reports. The reports will become less mysterious. A claim about a larger vocabulary becomes a claim about token efficiency and embedding size. A claim about MoE becomes a claim about active parameters, router stability, expert load balance, communication, and serving cost. A claim about long context becomes a claim about positional generalization, KV memory, retrieval behavior, and latency. A claim about reasoning becomes a claim about reward design, exploration, verifier quality, inference tokens, and selection bias.
+Grounded in these measurements, technical reports lose their mystique and become testable hypotheses. Expanding the vocabulary translates directly into lower token fertility traded against larger embedding memory. Adopting an MoE backbone shifts pressure onto active parameter counts, router entropy, expert load balancing, all-to-all network traffic, and batch-size sensitivity during serving. Extending context length becomes a concrete trade-off among positional extrapolation, key-value (KV) cache capacity, retrieval recall, and time-to-first-token. Similarly, reported reasoning jumps dissolve into measurable choices around reward verification, exploration diversity, inference token budgets, and candidate selection bias.
 
 \section{Frontier Architecture Questions}
 \index{attention alternative}\index{sparse model}\index{hybrid model}
 \label{sec:frontier-architecture-questions}
 
-The book's architecture chapters emphasize decoder-only \transformers because they remain the reference design for most deployed language models. The frontier, however, is exploring at least five pressure points.
+While decoder-only Transformers remain the default production backbone for text, current architectural research concentrates on five active bottlenecks.
 
-The first pressure point is sparse computation. MoE models can increase total capacity while keeping active computation per token lower than a dense model of equal total size. This changes every comparison table. A serious report must distinguish total parameters, active parameters, router strategy, number of selected experts, auxiliary losses, expert parallelism, and the hardware used for inference. Kimi K2-style systems make this point visible by combining very large total parameter counts with much smaller active parameter counts \cite{kimi2025k2}. The relevant research question is not whether MoE is stronger in the abstract. It is when sparse routing produces better quality per dollar under realistic traffic.
+Sparse computation is the first bottleneck. MoE layers decouple total parameter capacity from per-token FLOPs by activating only a subset of feed-forward experts for each token. Fair comparisons therefore require reporting total parameters, active parameters, top-$k$ routing policy, load-balancing losses, expert parallelism degree, and target accelerator topology. Reports on Kimi K2-class models highlight this gap by pairing massive total weight counts with modest active compute per token~\cite{kimi2025k2}. For an engineering team, the decisive question is when sparse routing delivers higher task quality per serving dollar under realistic, bursty request traffic.
 
-The second pressure point is attention memory. Grouped-query attention and multi-query attention reduce KV-cache size, but new designs also explore latent attention, recurrent state, state-space models, and external memory. RetNet, Mamba, Mamba-2, and Titans show different ways to challenge standard attention scaling \cite{sun2023retnet,gu2023mamba,dao2024mamba2,behrouz2025titans}. The evaluation burden is high: efficient long-context mechanisms must demonstrate not only perplexity but also retrieval, aggregation, contradiction handling, instruction following, and post-training compatibility.
+Attention memory scaling forms the second bottleneck. Grouped-query and multi-query attention shrink the KV cache by sharing key and value heads, whereas newer designs compress history into latent vectors, recurrent states, state-space dynamics, or external memory banks. RetNet, Mamba, Mamba-2, and Titans illustrate distinct mathematical alternatives to quadratic self-attention~\cite{sun2023retnet,gu2023mamba,dao2024mamba2,behrouz2025titans}. Any sub-quadratic proposal carries a heavy verification burden because low validation perplexity rarely guarantees exact needle-in-a-haystack recall, multi-hop state tracking, contradiction detection, strict instruction adherence, or stable RL post-training.
 
-The third pressure point is native multimodality and action. A vision-language model that bolts a vision encoder onto a text model is easier to build, but a native multimodal system may handle interleaved video, audio, speech, tool outputs, and action tokens more coherently. The tradeoff is engineering complexity. Token budgets, streaming latency, embodiment, control frequency, modality-specific safety policies, and provenance become part of the architecture.
+Native multimodality and embodied control define the third bottleneck. Attaching a pretrained vision encoder to a frozen language model simplifies training, whereas training a single backbone natively across interleaved video, audio, speech, tool outputs, and physical actions enables tighter cross-modal grounding. That unity exacts an immediate systems cost. Per-frame token budgets, streaming audio deadlines, physical control frequencies, modality-specific safety filters, and media watermarks must all be engineered directly into the model loop.
 
-The fourth pressure point is generative objective choice. Autoregressive modeling gives a simple causal factorization and streaming interface. Diffusion and rectified-flow modeling provide strong tools for high-dimensional perceptual data and editing. Hybrid AR-diffusion systems try to combine semantic planning with high-fidelity synthesis \cite{peebles2023dit,esser2024rectifiedflow,shen2025mammothmoda2}. A serious architecture chapter should therefore compare objectives, not only backbones.
+Diffusion and rectified-flow methods offer different targets for a model that produces continuous media~\cite{peebles2023dit,esser2024rectifiedflow,shen2025mammothmoda2}. To attribute an improvement to the objective, match the representation, training material and sampling budget where feasible. If one method changes the encoder or uses many more evaluations of the network, treat the result as a comparison between complete systems and say which component remains untested.
 
-The fifth pressure point is trainability. Optimizers, initialization, normalization, clipping, and precision formats matter more as models become sparse, deeper, longer-context, multimodal, generative, and more heterogeneous. Architecture cannot be separated from the training run that makes it stable.
+Numerical trainability at scale constitutes the fifth bottleneck. Optimizer dynamics, weight initialization, layer normalization placement, gradient clipping, and low-bit floating-point formats interact sharply as networks grow sparser, deeper, multimodal, and longer in context. An architecture is viable only insofar as its numerical recipe suppresses loss spikes across thousands of accelerators.
 
-Figure~\ref{fig:frontier-evidence-ladder} is the practical rule this chapter uses for deciding when a frontier result should reshape the book rather than remain on a reading list.
+Figure~\ref{fig:frontier-evidence-ladder} marks three scopes of a claim. A short numerical comparison can show that a new kernel preserves logits on those inputs. A benchmark can show the speed of the tested configuration. A deployment study must also show how it behaves under contention, cancellations and recovery. A result at one scope can justify the next experiment without answering it in advance.
 
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
-\resizebox{\textwidth}{!}{%
-\begin{tikzpicture}[node distance=0.55cm and 0.55cm]
-\node[llmblock, text width=2.35cm] (watch) {watchlist\\claim and scope};
-\node[llmblock, right=of watch, text width=2.55cm] (compare) {public comparison\\leaderboard or report};
-\node[llmblock, right=of compare, text width=2.55cm] (repro) {lab reproduction\\ablation and cost};
-\node[llmblock, right=of repro, text width=2.55cm] (invariant) {chapter invariant\\stable concept};
-\node[llmblock, right=of invariant, text width=2.45cm] (gate) {release gate\\system checklist};
-
-\node[llmnote, below=0.65cm of compare, text width=2.65cm] (scope) {avoid score chasing\\inspect tasks and data};
-\node[llmnote, below=0.65cm of repro, text width=2.65cm] (cost) {record budget\\tokens, latency, failures};
-\node[llmnote, below=0.65cm of invariant, text width=2.65cm] (teach) {teach the mechanism\\not the model name};
-
-\draw[llmarrow] (watch) -- (compare);
-\draw[llmarrow] (compare) -- (repro);
-\draw[llmarrow] (repro) -- (invariant);
-\draw[llmarrow] (invariant) -- (gate);
-\draw[llmdash] (compare) -- (scope);
-\draw[llmdash] (repro) -- (cost);
-\draw[llmdash] (invariant) -- (teach);
-\end{tikzpicture}
-}
-\Description{An evidence ladder progresses from watchlist claims to public comparisons, lab reproduction, chapter invariants, and release gates, with notes on scope, cost, and teaching value.}
-\caption{Frontier material should move into the main text only after the claim has enough evidence to become a stable engineering invariant or release gate. The ladder reflects the book's use of CS336-style implementation evidence, public leaderboards, AILuminate-style safety benchmarks, and SWE-bench-style task harnesses \cite{stanfordcs3362026,huggingface2026leaderboards,mlcommons2026ailuminate,swebench2026verifieddataset}.}
-\label{fig:frontier-evidence-ladder}
+\FigScope
+\Description{Nested regions show a unit test inside a benchmark comparison inside a deployment review. The outer review adds tail latency and recovery tests.}
+\caption{Three scopes of a claim. Numerical agreement on a small input, benchmark quality at fixed cost and reliable service under load each require a different test~\cite{stanfordcs3362026,huggingface2026leaderboards,mlcommons2026ailuminate,swebench2026verifieddataset}.}\label{fig:frontier-evidence-ladder}
 \end{figure}
 
 \section{Reasoning and Adaptive Test-Time Compute}
 \index{adaptive compute}\index{reasoning system}\index{verifier}
 \label{sec:adaptive-test-time-compute}
 
-Reasoning is now a compute-allocation problem. A model can answer with a short response, produce a long trace, sample many candidates, call tools, run code, retrieve documents, search a tree, or ask a verifier to choose. These choices spend different kinds of budget. Test-time scaling surveys increasingly organize the field by what is scaled, how it is scaled, where in the pipeline scaling occurs, and how quality should be measured \cite{zhang2025testtimescaling}. Budget-oriented surveys add another distinction: fixed controllability under a user-specified budget versus adaptive allocation based on difficulty, confidence, or intermediate evidence \cite{alomrani2025budget}.
+Multi-step reasoning operates primarily as a runtime compute-allocation problem. Faced with a query, a serving policy might emit a direct answer, unroll an extended chain of thought, sample parallel completions, invoke a Python interpreter, query a search index, expand a lookahead tree, or score candidates with a separate verifier. Each tactic consumes memory bandwidth and latency differently. Recent test-time scaling surveys categorize methods by which dimension scales, how candidate search proceeds, where verification sits, and how accuracy trades off against compute~\cite{zhang2025testtimescaling}. Budget-aware analyses further separate fixed compute caps set by the caller from adaptive policies that allocate extra tokens dynamically based on estimated prompt difficulty or model uncertainty~\cite{alomrani2025budget}.
 
-This book therefore treats a reasoning method as incomplete unless it states five things. First, what candidates are generated? Second, what scores or verifiers are trusted? Third, how much compute is spent and who controls that budget? Fourth, how does the method fail under adversarial or out-of-distribution prompts? Fifth, are gains due to a stronger policy, more search, better selection, benchmark contamination, or easier refusal behavior?
+Evaluating any reasoning proposal requires pinning down five operational variables. Identify the exact proposal distribution generating candidate steps, and specify the reward function or verifier ranking them. Measure total FLOPs and wall-clock latency while noting whether the user or the router governs stopping. Probe failure patterns under adversarial phrasing or out-of-distribution shifts. Finally, run controlled ablations to check whether accuracy gains stem from a stronger base policy, broader search, sharper verifier filtering, benchmark leakage, or calibrated abstention.
 
-RLVR and GRPO-style training sharpen these questions. A reward that checks final answers can scale cheaply, but it may reward shortcuts. A process reward can guide intermediate steps, but labels are more expensive and can still be gamed. A group-relative baseline can simplify training by avoiding a learned critic, but it depends on group diversity. The same model can look better at pass@1 and worse at pass@k, or better under one token budget and worse under another. Evaluation must therefore report success, cost, latency, abstention, and failure modes together.
+RLVR and GRPO-style training expose sharp trade-offs across these variables. Checking only final answers via deterministic unit tests scales cheaply across math and code, yet the policy may still reinforce brittle algebraic shortcuts. Process reward models score intermediate steps directly, though step-level annotations cost more and remain vulnerable to reward hacking. Computing advantages relative to a sampled group baseline eliminates the memory overhead of a separate value critic, yet gradient quality degrades quickly when the sampled group collapses onto identical responses. Because one checkpoint can improve single-sample accuracy (pass@1) while hurting multi-sample coverage (pass@$k$) or blowing past a fixed token cap, benchmarks must report task success, token cost, latency, abstention rates, and error taxonomies together.
 
 \section{Data, Evaluation, and Governance as One Loop}
 \index{data governance}\index{evaluation loop}\index{provenance}
 \label{sec:data-evaluation-governance-loop}
 
-The data chapter and the evaluation chapter should be read as one loop. Data filtering creates the distribution a model learns. Evaluation claims what the model can do. Governance decides which data and evaluations are allowed to influence deployment. When these are separated, teams can accidentally optimize toward contaminated benchmarks, unsafe synthetic data, or metrics that are detached from user risk.
+Data curation, benchmark evaluation, and release governance form a single closed feedback loop. Filtering rules define the training distribution, evaluation suites measure what generalizes from that distribution, and governance thresholds determine which measured behaviors permit production deployment. Splitting these functions across disconnected teams invites subtle failures, including hill-climbing on leaked test sets, amplifying toxic patterns from recursive synthetic data, or optimizing proxy metrics detached from operational harm.
 
-A current data pipeline should record source licenses, collection dates, filtering rules, deduplication method, personally identifiable information policy, language distribution, document quality scores, synthetic-data generator versions, and benchmark overlap checks. A current evaluation pipeline should record prompt templates, decoding settings, tool permissions, retrieval indexes, judge models, human rubrics, confidence intervals, and failure slices. A current governance review should connect those artifacts to release decisions: what model is being launched, for whom, under what constraints, with what monitoring, and with what rollback path.
+Reproducible data pipelines log source licenses, crawl timestamps, heuristic filter thresholds, exact and fuzzy deduplication parameters, personal-data redaction rules, language ratios, quality classifier versions, synthetic generator checkpoints, and $n$-gram overlap against held-out benchmarks. Rigorous evaluation harnesses lock down prompt templates, sampling hyperparameters, sandbox tool permissions, retrieval corpus snapshots, automated judge checkpoints, human grading rubrics, bootstrap confidence intervals, and disaggregated error slices. Pre-release reviews then bind those records to an explicit deployment scope, specifying target users, rate limits, runtime monitors, and automated rollback triggers.
 
-This is also where CS336-style implementation and frontier research meet. Data assignments that process Common Crawl, scaling assignments that fit loss curves, and alignment assignments that train reasoning models are not isolated course tasks. They are a compressed version of the lifecycle that real model teams must make auditable \cite{stanfordcs3362026}.
+Minimal educational builds connect directly to industrial reliability here. Exercises modeled on Stanford's CS336---filtering raw Common Crawl shards, fitting parametric scaling curves, and running verifiable RL loops---rehearse the exact audit trail that production teams maintain to debug regressions and certify releases~\cite{stanfordcs3362026}.
 
 \section{Frontier Evidence Matrix}
 \index{evidence matrix}\index{threat model}\index{publication checklist}
 \label{sec:frontier-evidence-matrix}
 
-New papers should enter the curriculum through evidence, not novelty pressure. A frontier claim is useful for this book when it changes a durable variable in the lifecycle and when that change can be reproduced, measured, and stress-tested. Table~\ref{tab:frontier-evidence-matrix} summarizes the screening logic.
+Table~\ref{tab:frontier-evidence-matrix} turns these distinctions into reproduction questions. For each direction, choose one variable to change, one constraint to hold fixed and one observation that would make you revise the claim. Keep the failed comparison. It often tells the next reader more about the boundary of the method than another favorable average.
 
-\begin{table}[t]
-\centering
-\caption{How frontier directions should be incorporated into a durable curriculum.}
-\label{tab:frontier-evidence-matrix}
-\begin{tabular}{p{0.20\textwidth}p{0.30\textwidth}p{0.38\textwidth}}
+\begin{table}[htbp]
+\caption{Choose the smallest comparison that could disprove the proposed explanation.}\label{tab:frontier-evidence-matrix}
+\TableSetup{4}
+\begin{tabular}{@{}L{.24}L{.36}L{.40}@{}}
 \toprule
-Direction & Variables to track & Evidence needed before incorporation \\
+\TableHead{Claim} & \TableHead{Fix or match} & \TableHead{Look for a counterexample} \\
 \midrule
-Sparse MoE & Total parameters, active parameters, router, expert parallelism, serving latency & Better quality per dollar than dense baselines, with router stability and load-balance evidence \\
-Long context and memory & Position mechanism, KV cost, retrieval, compression, conflicting evidence & More than accepting long inputs: evidence for locating, aggregating, and rejecting evidence \\
-Reasoning RL and test-time compute & Reward, samples, verifier, token budget, pass@k/pass@1 & Accuracy gains reported with latency, cost, trace policy, and verifier failure modes \\
-Unified multimodal generation & Representation, objective, sampling steps, provenance controls & Joint evaluation of understanding, generation, temporal consistency, and safety boundaries \\
-VLA and action models & Observation stream, action space, control frequency, interlocks, reset cost & Task success paired with unsafe-action rate and human-intervention policy \\
+\RowKey{Sparse routing saves time} & Active compute and topology & One expert saturates its link. \\
+\addlinespace[2pt]
+\RowKey{Context is usable} & Length and answer location grid & A middle passage is consistently missed. \\
+\addlinespace[2pt]
+\RowKey{Reasoning improves} & Total tokens and tools & Coverage rises but selection fails. \\
+\addlinespace[2pt]
+\RowKey{Video is understood} & Frames and question wording & The answer ignores time reversal. \\
+\addlinespace[2pt]
+\RowKey{Control improves} & Initial states and horizon & Lower replay error coexists with more interventions. \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-One way to keep the decision explicit is to score a claim as
+If several projects compete for a fixed budget, a team can write its priorities explicitly. One illustrative scoring rule is
 \begin{equation}
   S_{\mathrm{frontier}}
   =
@@ -162,40 +131,41 @@ One way to keep the decision explicit is to score a claim as
   - \lambda_U U
   + \lambda_E E,
 \end{equation}
-where $\Delta Q$ is reproduced quality gain, $\Delta C$ is additional training or serving cost, $\Delta R$ is safety or governance risk, $U$ is residual uncertainty, and $E$ is independent evidence strength. The equation is not a universal metric. Its purpose is to prevent the curriculum from changing because a model name is new, a benchmark number is high, or a paper is fashionable before the underlying claim is stable.
+where $\Delta Q$ is the improvement in a chosen quality measure, $\Delta C$ and $\Delta R$ are added cost and risk, $U$ records uncertainty, and $E$ describes independent support. The coefficients convert these quantities into comparable units. This expression is a decision aid. It is not an empirical law. Exclude infeasible projects first. Then vary the coefficients to find out whether a ranking depends on a preference that the team has yet to settle.
 
-\section{A Reader's Roadmap After This Book}
+\section{A First Reproduction Project}
 \index{reading plan}\index{research practice}
 \label{sec:reader-roadmap}
 
-The reader should leave the book with four durable habits. First, reduce every model claim to a contract: objective, data, architecture, training recipe, inference policy, and evaluation protocol. Second, implement the smallest system that exposes the relevant invariant. Third, compare models by task, cost, and risk rather than by name. Fourth, treat new papers as evidence to be tested, not as recipes to copy.
+A useful final report fits on one page. State the claim and the tested conditions. Show the smallest example on which the implementation agrees with a reference. Give the comparison with uncertainty and cost. End with one failure or an explicit limit on what was tested. Attach the run card so another reader can repeat the comparison.
 
-For further study, build projects in increasing order of coupling. Begin with a tokenizer and small GPT. Add a clean training loop and resource accounting. Add a data pipeline with deduplication and contamination checks. Add LoRA and SFT. Add a small RAG benchmark with retrieval recall and answer faithfulness. Add a preference model and DPO baseline. Add a verifiable math or code task and compare SFT, rejection sampling, and GRPO-style RL. Add an inference service with KV-cache measurement and latency percentiles. Add one multimodal component and evaluate perception separately from reasoning.
+To build such a report from scratch, start with a short corpus and a decoder small enough to inspect one row of attention. Train it to overfit one batch, then introduce a held-out split. Add one cache and verify identical positions. Add an adapter and verify the zero-update limit. Only then attach a retriever. Change the date of a supporting passage while holding the question fixed. At each step keep the test you needed at the preceding one.
 
-The frontier will change. This roadmap is meant to survive that change. If a future model family replaces attention, it will still need data, optimization, serving, adaptation, evaluation, and governance. If a future reasoning method replaces GRPO, it will still need reward design, budget accounting, and robustness tests. If a future multimodal system becomes native across all modalities, it will still need temporal grounding, privacy controls, action safety, provenance, and pipeline-level evaluation. The field rewards novelty, but engineering progress depends on preserving these invariants.
+The printer manual at the start of this book once said twenty pages. Now it says thirty. A final answer of thirty is useful. A system that can identify the revision, quote the relevant sentence, show what happens when the sentence changes and disclose the cost of the check is also open to investigation. That is the standard to carry into the next paper. Find the smallest change that would make its explanation fail, and run that comparison.
 
 \section{Key Terms}
 \label{sec:frontier-key-terms}
 
 \begin{description}[Adaptive test-time compute]
-\item[Adaptive test-time compute] Inference that allocates different amounts of reasoning, search, retrieval, or verification to different inputs based on difficulty, uncertainty, or policy.
-\item[Disaggregated inference] A serving architecture that separates stages such as prefill and decode, or attention and feed-forward computation, so they can scale on different resources.
-\item[From-scratch implementation] A learning and validation method in which key components are built directly to expose assumptions about data, tensors, optimization, and systems costs.
-\item[Generative foundation model] A large model trained to synthesize structured outputs such as text, image, audio, speech, video, code, or actions, often conditioned on multimodal context.
-\item[Native multimodality] A model or system design that handles modalities such as text, images, audio, video, and speech as first-class inputs or outputs rather than as late add-ons.
-\item[Resource accounting] Quantitative reporting of memory, FLOPs, bandwidth, tokens per second, latency, and cost for training or inference decisions.
-\item[VLA model] A vision-language-action model that uses multimodal observations and language instructions to produce actions for a physical or simulated environment.
+\item[Adaptive test-time compute] Dynamic allocation of inference tokens, candidate sampling, tool calls, or verifier passes per query according to estimated difficulty, uncertainty, or budget rules.
+\item[Disaggregated inference] A serving layout that assigns prefill and decode phases, or attention and expert sublayers, to separate accelerator pools scaled independently for compute versus memory bandwidth.
+\item[From-scratch implementation] Building core tokenization, model, optimization, and serving routines directly in basic tensor code to expose hidden mathematical assumptions and hardware bottlenecks.
+\item[Generative foundation model] A large pretrained network capable of synthesizing structured outputs---including text, code, images, audio, speech, video, or control actions---from multimodal conditioning.
+\item[Native multimodality] An architecture trained end-to-end over interleaved text, image, audio, video, or action tokens within a shared representation space rather than stitching frozen single-modality encoders together late.
+\item[Resource accounting] Explicit calculation and measurement of parameter bytes, activation memory, FLOPs, memory bandwidth, throughput, tail latency, and monetary cost across training and serving.
+\item[VLA model] A vision-language-action network that maps camera or sensor streams paired with natural-language instructions directly to discrete or continuous control actions in simulated or physical environments.
 \end{description}
 
+\Needspace{33\baselineskip}
 \section{Exercises}
 \label{sec:frontier-exercises}
 
 \begin{enumerate}
-\item Choose one chapter of this book and design a CS336-style implementation assignment for it. Specify correctness tests, resource metrics, and failure analyses.
-\item Compare a dense decoder model and an MoE model using total parameters, active parameters, routing overhead, KV-cache cost, and expected serving latency. Explain which number is most misleading if reported alone.
-\item Design an adaptive test-time compute policy for math questions. State how the system decides between a short answer, long reasoning, sampling, tool use, and abstention.
-\item Extend a RAG evaluation to include governance. Add fields for data license, access control, prompt-injection testing, citation faithfulness, and rollback criteria.
-\item Redesign Chapter~\ref{ch:multimodal-llms} as a standalone course module on unified understanding and generation. Specify which lectures cover autoregressive, diffusion, rectified-flow, and hybrid systems.
-\item Extend the same module with a VLA lab. Specify the observation stream, action space, simulator or robot, success metric, safety interlock, and human intervention policy.
-\item Pick one frontier paper from 2025 or later and identify which claim would fail if the evaluation used a different tokenizer, data mixture, inference budget, or benchmark split.
+\item\label{ex:guided-17} Select one core subsystem from earlier chapters and write a minimal reproduction spec inspired by Stanford's CS336, detailing unit tests for tensor invariants, exact resource accounting formulas, and two diagnostic experiments exposing failure modes.~\hyperref[sol:guided-17]{\textcolor{Sea}{\textit{Solution}}}.
+\item Construct a quantitative comparison table contrasting a dense decoder and a sparse MoE model across total parameters, active parameters, router overhead, KV-cache footprint, and batch-1 versus batched latency, explaining which metric misleads most in isolation.
+\item Specify an adaptive test-time compute controller for competition math that routes queries among direct answering, extended chains of thought, parallel sampling, Python execution, and abstention, defining exact routing signals and token caps.
+\item Design a unified evaluation and release schema for an enterprise RAG service that logs corpus licenses, role-based access rules, prompt-injection pass rates, citation precision, and automated rollback thresholds tied to production monitors.
+\item Draft a syllabus converting Chapter~\ref{ch:multimodal-llms} into a focused technical module on multimodal understanding and synthesis, mapping specific lab deliverables to autoregressive, Diffusion and rectified-flow, and hybrid architectures.
+\item Specify a reproducible lab exercise for VLA and action models in a physics simulator, defining sensor frame rates, continuous or tokenized action spaces, task completion metrics, kinematic safety bounds, and human-override triggers.
+\item Select a technical report published in 2025 or later, isolate one headline benchmark claim, and design four controlled ablations testing whether that gain survives changes to tokenization, data filtering, inference token caps, or test splits.
 \end{enumerate}

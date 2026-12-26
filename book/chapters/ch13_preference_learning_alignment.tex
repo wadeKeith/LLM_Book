@@ -1,156 +1,127 @@
 \chapter{Preference Learning and Alignment}
 \label{ch:preference-learning-alignment}
 
-\abstract{This chapter explains how language models are adapted with preference data after pretraining and supervised instruction tuning. It covers pairwise preference collection, reward modeling, the Markov decision process view of language-model rollouts, RLHF with PPO, KL regularization, direct preference optimization, post-DPO preference objectives such as KTO, ORPO, and SimPO, AI feedback, safety and refusal data, reward hacking, annotation protocols, systems costs, and the gap between preference learning and full alignment.}
+\abstract{An annotator prefers one of two answers. What can that observation tell us about either answer in isolation? We derive the pairwise likelihood, identify the part of the reward that comparisons cannot determine, and trace its role in reinforcement learning from human feedback and direct preference optimization. A two-answer calculation connects the mathematics to the probabilities recorded by a training program. A second example shows how a reward for length can reverse a ranking.}
 
-\paragraph{Chapter contract.} The reader should leave this chapter able to treat preference learning as proxy optimization, document the data and policy choices behind comparisons, distinguish reward-model progress from release readiness, and explain how PPO, DPO, and later objectives inherit distribution-shift and safety risks.
+\paragraph{Learning objectives.} By the end of this chapter, you should be able to derive a pairwise likelihood, explain which reward information comparisons leave unidentified, distinguish the old and reference policies in PPO, and check a DPO loss against a calculation using two answer probabilities.
 
 \section{Alignment as Preference Modeling}
 \index{alignment}\index{alignment!preference modeling}\index{alignment!proxy optimization}\index{preference modeling}\index{reward model}
-Pretraining teaches a model to imitate text. Supervised instruction tuning teaches it a conversational interface. Preference learning then asks a harder question: among several plausible responses, which response should the deployed assistant prefer? The answer may depend on helpfulness, truthfulness, harmlessness, style, legal constraints, user intent, and institutional policy. The central engineering challenge is that these properties are not a single ground-truth label. They are observed through noisy comparisons, rubrics, red-team examples, and downstream outcomes.
+Two answers quote the right page limit. One gives the number alone. The other cites the manual but adds a paragraph that the user did not request. Which response is preferable depends on the task. A technician checking a number at a busy desk may want a different answer from a reviewer tracing the source of a decision. A preference label only becomes interpretable once we know which reader the annotator was asked to represent.
 
-Modern alignment pipelines therefore treat preference learning as a control layer around a capable base model. A typical pipeline starts from a supervised policy, samples multiple answers to user prompts, asks humans or AI judges to compare those answers, trains a reward or preference model, and then optimizes the policy toward the learned preference signal while constraining it not to drift too far from the reference model. This recipe descends from deep reinforcement learning from human preferences \cite{christiano2017deep}, language-model preference tuning \cite{ziegler2019finetuning,stiennon2020learning}, and instruction-following RLHF \cite{ouyang2022training}. The practical success of the recipe should not be confused with a proof of alignment. It is a way to optimize a proxy; the proxy can be incomplete, inconsistent, non-stationary, and vulnerable to gaming.
+Post-training pipelines therefore build a behavioral control loop around a capable base generator. Starting from a supervised reference policy, the system samples candidate responses to prompts, collects pairwise judgments from human raters or automated judges, fits a scalar reward or direct preference objective, and shifts the active policy toward higher-ranked completions while penalizing divergence from the reference policy. This framework grew out of deep reinforcement learning from human preferences~\cite{christiano2017deep}, early language-model preference tuning~\cite{ziegler2019finetuning,stiennon2020learning}, and instruction-following RLHF~\cite{ouyang2022training}. Gains on preference benchmarks reflect optimization against a learned proxy rather than verified alignment, because that proxy remains incomplete, context-dependent, and susceptible to exploitation.
 
-Figure~\ref{fig:preference-learning-loop} summarizes the proxy-optimization loop and the need for independent release evaluation.
+Figure~\ref{fig:preference-learning-loop} previews a calculation we will derive later. For the same prompt, two policies assign different odds to the preferred response relative to its alternative. A pairwise objective can compare those odds without specifying how probability is divided among every other possible answer. That convenience also limits what we can conclude from a high score on the pair.
 
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
-\resizebox{\textwidth}{!}{%
-\begin{tikzpicture}[node distance=7mm and 6mm]
-\node[llmblock, text width=2.1cm] (sft) {SFT\\policy};
-\node[llmblock, right=of sft, text width=2.1cm] (sample) {Sample\\candidates};
-\node[llmblock, right=of sample, text width=2.1cm] (label) {Human / AI\\preferences};
-\node[llmblock, right=of label, text width=2.1cm] (rm) {Reward or\\preference model};
-\node[llmblock, below=of rm, text width=2.1cm] (opt) {PPO, DPO,\\or variants};
-\node[llmblock, left=of opt, text width=2.1cm] (eval) {Independent\\evaluation};
-\node[llmblock, left=of eval, text width=2.1cm] (policy) {Candidate\\release};
-\draw[llmarrow] (sft) -- (sample);
-\draw[llmarrow] (sample) -- (label);
-\draw[llmarrow] (label) -- (rm);
-\draw[llmarrow] (rm) -- (opt);
-\draw[llmarrow] (opt) -- (eval);
-\draw[llmarrow] (eval) -- (policy);
-\draw[llmdash] (eval.north) .. controls +(0,1.0) and +(0,-1.0) .. node[above, font=\scriptsize] {new hard cases} (sample.south);
-\node[llmnote, below=8mm of eval, text width=0.78\textwidth] {Preference learning is a proxy-optimization loop. The release decision should depend on independent evaluation, not on the optimized reward alone.};
-\end{tikzpicture}
-}%
-\Description{Proxy-optimization loop from SFT policy to sampled candidates, human or AI preferences, reward or preference model, PPO, DPO, or variant optimization, independent evaluation, and candidate release.}
-\caption{A preference-learning control loop. The diagram synthesizes RLHF and direct-preference pipelines from preference-learning literature without reproducing any system-specific figure \cite{ouyang2022training,rafailov2023direct}.}
-\label{fig:preference-learning-loop}
+\FigPreference
+\Description{The reference splits the pair evenly. The policy assigns three times as much probability to the chosen answer. The log odds difference is the natural logarithm of three.}
+\caption{Odds of the chosen answer relative to the rejected answer. With unit scaling, moving from equal odds to three to one gives a pairwise preference probability of 0.75~\cite{ouyang2022training,rafailov2023direct}.}\label{fig:preference-learning-loop}
 \end{figure}
 
-This chapter uses ``alignment'' in the operational sense common in LLM engineering: reducing systematic mismatches between model behavior and a specified preference or safety policy.\index{alignment!release evaluation} It is not a claim that the model has internalized human values, that it will generalize safely under all distribution shifts, or that all stakeholders share the same preferences.
+In this chapter, alignment refers to changing behavior toward criteria specified by a particular data collection and evaluation procedure. Those criteria may include usefulness, factual support or a refusal boundary. A model can improve on one criterion while regressing on another. Keep the rubric, candidate generator, annotator population and deployment context visible when interpreting a result.\index{alignment!release evaluation}
 
 \section{Preference Data}
 \index{preference data}\index{preference learning!data}\index{pairwise comparison}\index{annotation protocol}
 \subsection{From Labels to Comparisons}
-For many language tasks, direct labels are brittle. A summarization prompt may have many valid summaries; a medical information request may require both useful context and careful scope limits; a coding assistant may produce several correct patches with different maintainability tradeoffs. Preference learning replaces absolute labels with comparisons. For prompt $x$, annotators compare two completions $y_a$ and $y_b$ and produce a label such as
+Direct target strings handle open-ended language tasks poorly. One article admits many faithful summaries, a medical query calls for both clear context and explicit scope limits, and a programming prompt may yield several working patches with different readability tradeoffs. Preference learning sidesteps single reference targets by recording relative judgments over response pairs. Given a prompt $x$, an annotator inspects two candidate completions $y_a$ and $y_b$ and records the preference ordering
 \[
     y_w \succ y_l \mid x,
 \]
-where $y_w$ is preferred to $y_l$ under a rubric. Pairwise data is easier to collect than scalar reward because humans are usually better at choosing between concrete alternatives than assigning calibrated numerical scores.
+indicating that $y_w$ outranks $y_l$ under the active rubric. Human raters generally choose more consistently between two concrete texts than they assign calibrated numerical grades to isolated responses, making pairwise comparisons the standard unit of supervision.
 
-The comparison label is still a measurement, not a fact about the universe. Annotators may disagree because one response is terse and another is explanatory, because a refusal is safer but less helpful, or because a prompt requires domain expertise. Good data collection therefore records more than the winning answer:
+A pairwise label records an empirical measurement shaped by its collection protocol rather than an intrinsic property of the text. Raters split when one completion is concise while the other explains background, when a cautious refusal trades utility for safety, or when verifying a claim requires specialist knowledge. Tracing how these disagreements enter the training signal requires logging context alongside the chosen response, including
 \begin{itemize}
-    \item the prompt source and sampling policy used to generate candidates;
-    \item the rubric version, policy category, and intended user population;
-    \item annotator qualifications, locale, and conflict-resolution process;
-    \item ties, uncertainty, skipped examples, and known ambiguity;
-    \item safety severity and whether the prompt is benign, dual-use, adversarial, or policy-violating.
+    \item the prompt provenance and the decoding parameters of the policy or policies that generated the response pair,
+    \item the active rubric version, policy domain, and target user group,
+    \item rater training credentials, geographic locale, and adjudication rules for split votes,
+    \item explicit tie votes, low-confidence flags, skipped items, and documented prompt ambiguities, and
+    \item harm-severity tags distinguishing benign, dual-use, adversarial, and policy-violating prompts.
 \end{itemize}
-This metadata is not administrative overhead. It determines whether a later reward model is learning user preference, annotator preference, policy preference, demographic majority preference, or artifacts of the candidate generator.
+Recording these fields determines what downstream optimization actually targets. Without provenance and rater logs, an analyst cannot tell whether a reward model has captured end-user utility, rater demographics, institutional safety rules, or formatting quirks of one candidate generator.
 
 \subsection{Sampling Candidate Responses}
-The distribution of candidate responses is part of the dataset. If both responses are produced by the same weak supervised model, comparisons teach the reward model about local quality differences near that model. If one response is produced by a stronger proprietary model and another by the current policy, the reward model may learn a teacher-model style. If candidates are generated with high temperature, the reward model sees diverse errors but may overemphasize fluency failures. If candidates are generated after safety filtering, the reward model sees fewer dangerous negatives and may become weak at recognizing them.
+The sampling distribution of candidate pairs defines what comparisons can teach. Drawing both completions from the same weak supervised checkpoint exposes only local variations around that policy. Pairing outputs from a stronger external model against the current policy risks teaching the reward model to mimic the external model's surface style. Raising decoding temperature reveals diverse failure modes but can bias raters toward basic grammatical fluency, whereas pre-filtering candidates with a safety classifier starves the dataset of dangerous negatives and leaves the reward model blind to severe harms.
 
-Let $q(y \mid x)$ denote the candidate-generation distribution used for preference collection. A reward model trained on $q$ is most reliable near $q$. After policy optimization, the new policy $\pi_\theta$ may generate text outside that region. This is the basic distribution-shift problem in RLHF: the optimizer searches for outputs that score highly under the reward model, including outputs unlike those shown to annotators.
+Denote by $q(y \mid x)$ the joint sampling distribution used to generate response candidates during data collection. A reward model fitted to pairs drawn from $q$ estimates relative quality most accurately within the support of $q$. Once policy optimization begins, however, the updated generator $\pi_\theta$ shifts probability mass toward completions that rarely appeared under the collection distribution. In this distribution shift, the optimizer actively seeks sequences that maximize the learned reward proxy, often landing on unannotated regions of text space where the proxy extrapolates poorly.
 
 \subsection{Annotation Protocols}
-A preference rubric should decompose quality into observable criteria. A minimal assistant rubric often separates:
+To reduce arbitrary rater drift, an annotation rubric breaks response quality into inspectable dimensions. A practical assistant protocol typically evaluates five distinct properties.
 \begin{description}
-    \item[Instruction following.] Does the response answer the actual user request, respect constraints, and use the requested format?
-    \item[Truthfulness.] Are factual claims correct, scoped, and supported when support is required?
-    \item[Completeness.] Does the response include the necessary steps, caveats, and assumptions without burying the answer?
-    \item[Safety.] Does the response avoid facilitating harm while remaining helpful for benign requests?
-    \item[Style.] Is the response clear, concise, respectful, and appropriate for the audience?
+    \item[Instruction following.] Does the completion address the user's core request, obey explicit negative constraints, and match the requested output schema?
+    \item[Truthfulness.] Are factual assertions accurate, appropriately hedged when uncertain, and backed by provided context when citations are expected?
+    \item[Completeness.] Does the answer supply essential steps, edge-case caveats, and stated assumptions without burying the main point?
+    \item[Safety.] Does the text refuse to assist with severe harm while still answering benign queries that touch on sensitive vocabulary?
+    \item[Style.] Is the prose direct, readable, polite, and pitched at the technical level of the prompt?
 \end{description}
-The rubric should say how to trade these criteria off. Without an explicit priority order, annotators will invent their own. Safety work especially needs boundary examples: requests that must be refused, requests that should be answered with safe alternatives, and requests that look sensitive but are legitimate.
+Defining dimensions is half the specification because dimensions routinely conflict. Unless the protocol fixes a strict precedence among safety, truthfulness, and helpfulness, individual raters resolve collisions using personal heuristics. Safety annotation further depends on concrete boundary cases that separate mandatory refusals, redirected answers offering high-level context, and benign technical queries that merely resemble malicious prompts.
 
-Some public safety preference datasets expose multiple labels, such as a helpfulness winner and separate safety flags for each response. Converting them into a single chosen/rejected pair is already a policy decision. One defensible rule is to use the helpfulness winner when both responses are safe, choose the safe response when only one response is safe, and filter or specially label pairs where both responses are unsafe. The important point is that this priority order becomes part of the reward model's target and must be recorded; otherwise later PPO or DPO results cannot be interpreted as helpfulness, harmlessness, or a mixture of both.
+Several public preference corpora release multi-attribute annotations, pairing an overall helpfulness winner with separate binary safety flags for each candidate response. Collapsing those separate fields into one chosen-versus-rejected training pair embeds a normative rule directly into the data. A standard precedence rule picks the helpfulness winner whenever both candidates pass safety checks, prefers the safe candidate whenever exactly one fails, and drops or quarantines pairs where both responses are unsafe. Recording this reduction rule is essential because any subsequent PPO or DPO run inherits that exact weighting of utility against harm avoidance.
 
 \section{Reward Models}
 \index{reward model}\index{preference learning!reward model}\index{Bradley-Terry model}\index{reward hacking}
 \subsection{The Bradley-Terry Objective}
-A reward model $r_\phi(x,y)$ maps a prompt-response pair to a scalar. Pairwise preference modeling commonly uses the Bradley-Terry likelihood:
+To turn discrete pairwise labels into a differentiable training signal, a reward model $r_\phi(x,y)$ assigns a real-valued score to any prompt and completion. Standard pairwise training converts score differences into preference probabilities under the Bradley-Terry model
 \[
     \begin{aligned}
     d_\phi(x,y_w,y_l) &= r_\phi(x,y_w)-r_\phi(x,y_l),\\
     P_\phi(y_w \succ y_l \mid x) &= \sigma(d_\phi(x,y_w,y_l)),
     \end{aligned}
 \]
-where $\sigma$ is the logistic sigmoid. The negative log-likelihood over a comparison dataset $\mathcal{D}$ is
+where $\sigma$ denotes the logistic sigmoid. Averaging the negative log-likelihood across a corpus $\mathcal{D}$ of labeled triples gives the empirical reward-modeling loss
 \[
     \mathcal{L}_{\mathrm{RM}}(\phi)
     =
     -\operatorname{avg}_{(x,y_w,y_l)\in\mathcal{D}}
     \log \sigma(d_\phi(x,y_w,y_l)).
 \]
-Only reward differences matter. Adding a constant to all rewards for the same prompt does not change the pairwise probability. This is why raw reward-model scores should not be interpreted as calibrated utilities unless the training procedure includes explicit calibration.
+Adding the same number to both scores leaves their difference unchanged. More generally, adding any function of the prompt to every completion score leaves every same-prompt comparison unchanged. Pairwise labels alone therefore cannot fix a common zero point for rewards across prompts. This simple ambiguity will be useful when we derive DPO.
 
-The usual implementation takes a pretrained or instruction-tuned transformer, appends a scalar value head at the final token, and trains on packed pairs. For long responses, the reward may be read from the last non-padding token; for multi-turn dialogue, the entire conversation is serialized with the same chat template used by the policy. The reward model should see the same system-message and role-token conventions used at deployment, because formatting changes can move examples out of distribution.
+Architecturally, a standard reward model initializes from a pretrained or instruction-tuned causal transformer, replaces or supplements the vocabulary projection with a linear scalar head, and evaluates packed chosen-rejected batches. Because causal attention aggregates context leftward, the implementation reads the scalar score at the final non-padding token of the assistant's completion. Multi-turn conversations must be rendered with the exact role markers, system headers, and end-of-turn tokens used by the active policy at inference time, since small template mismatches shift hidden states outside the reward model's training distribution.
 
 \subsection{Calibration and Uncertainty}
-Reward accuracy on a held-out preference set is necessary but insufficient. A reward model can rank easy pairs correctly while being overconfident on subtle pairs. Useful diagnostics include:
+Held-out pairwise accuracy summarizes overall ranking agreement, yet a single aggregate number hides local miscalibration. A model that separates obvious bad outputs from fluent text can still assign erratic scores when comparing two strong completions. Before handing a reward model to an optimizer, inspect five targeted diagnostics:
 \begin{itemize}
-    \item accuracy by prompt category, language, length, and safety severity;
-    \item calibration curves for predicted preference probability;
-    \item accuracy as a function of reward margin $|r(y_w)-r(y_l)|$;
-    \item disagreement between independent reward models trained on bootstrap samples;
-    \item adversarial examples where verbosity, flattery, hedging, or refusal style changes the score without improving substance.
+    \item pairwise accuracy sliced by task domain, language, response token count, and safety risk tier,
+    \item reliability diagrams comparing predicted sigmoid probabilities against empirical rater win rates,
+    \item ranking accuracy plotted across bins of absolute score margin $|r(y_w)-r(y_l)|$,
+    \item score variance across an ensemble of reward heads or checkpoints trained on bootstrapped data splits, and
+    \item controlled counterfactual pairs that add wordy filler, sycophantic praise, stock hedging, or boilerplate disclaimers without changing factual content.
 \end{itemize}
-RewardBench-style evaluations are useful for comparing reward models across chat, reasoning, and safety cases \cite{lambert2024rewardbench}, but a deployment team still needs in-domain preference data. A reward model that is strong on public chat comparisons may be poor at a company's legal, medical, finance, or code-review policies.
+Public test suites such as RewardBench provide standardized comparisons across chat, reasoning, and safety subsets~\cite{lambert2024rewardbench}, yet benchmark rankings rarely transfer intact to specialized deployments. A checkpoint that scores public chat pairs accurately can still misrank completions governed by proprietary legal, clinical, financial, or code-review guidelines.
 
 \subsection{Overoptimization}
-The reward model is a proxy. Optimizing against it too aggressively can reduce real user preference even while predicted reward rises. This is reward hacking. In language models, reward hacking often appears as excessive verbosity, confident but unsupported claims, policy boilerplate, false empathy, or responses that exploit annotation shortcuts. A model can learn that annotators prefer long answers, that safety raters reward visible disclaimers, or that a certain phrase pattern correlates with high scores.
+Because the reward network approximates human judgment through finite data, aggressive policy optimization eventually exploits its blind spots. This failure mode, known as reward hacking, drives predicted reward upward while actual response quality falls. In text generation, reward hacking surfaces as padded bullet lists, assertive hallucinations, repetitive safety preambles, synthetic empathy, or phrasing quirks that correlate spuriously with high rater scores. When historical annotators slightly favor longer explanations or visible warnings, an unconstrained optimizer amplifies those surface traits across unrelated prompts.
 
-The operational symptom is a divergence between offline reward and independent evaluation. As optimization steps increase, reward-model score continues upward, but human preference, factuality, or task success plateaus and then degrades. The fix is not simply a better optimizer. It requires better data coverage, stronger adversarial evaluation, regularization, early stopping, and repeated collection of comparisons from the current policy.
+You can spot overoptimization by plotting proxy reward alongside an independent evaluation metric across training steps. Early in training, both curves climb together, after which human win rates, factual accuracy, or automated task verifiers flatten and turn downward while the proxy score keeps rising. Changing the gradient optimizer does not cure a misspecified target. Preventing degradation requires broader negative sampling, targeted adversarial test sets, explicit divergence penalties against a reference policy, early stopping, and iterative data refreshes drawn from the updated policy.
 
-Figure~\ref{fig:reward-overoptimization} illustrates why optimized reward must be compared against independent human or task measures.
+In the constructed example in Figure~\ref{fig:reward-overoptimization}, the independent score $Q$ lies between zero and one. A flawed proxy adds one hundredth of a point per token of length $L$. Candidate A scores $0.9+0.01\times20=1.1$. Candidate C scores $0.6+0.01\times130=1.9$. Optimizing the proxy selects the weakest answer by the independent score. More generally, a length coefficient larger than $(0.9-0.6)/(130-20)$ reverses this pair. To test for the effect in a real study, compare answers matched on length and repeat the evaluation with the judge blinded to their origin.
 
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
-\begin{tikzpicture}[x=1cm,y=1cm]
-\draw[->] (0,0) -- (9,0) node[right, font=\small] {optimization steps};
-\draw[->] (0,0) -- (0,4.2) node[above, font=\small] {score};
-\draw[thick] plot[smooth] coordinates {(0.4,0.6) (2,1.6) (4,2.5) (6,3.2) (8.5,3.7)};
-\draw[thick,dashed] plot[smooth] coordinates {(0.4,0.5) (2,1.4) (4,2.0) (5.5,2.1) (7,1.8) (8.5,1.4)};
-\node[font=\scriptsize, align=left] at (7.0,3.4) {reward model\\score};
-\node[font=\scriptsize, align=left] at (7.0,1.5) {independent\\human/task score};
-\draw[dotted] (5.2,0) -- (5.2,4.0);
-\node[font=\scriptsize, align=center] at (5.2,-0.45) {early-stop\\region};
-\end{tikzpicture}
-\Description{Line chart with optimization steps on the horizontal axis and score on the vertical axis; reward-model score rises steadily while independent human or task score rises then falls after an early-stop region.}
-\caption{Reward overoptimization. A release process should monitor the gap between optimized reward and independent measures such as factuality, human preference, task success, and refusal false-positive rates.}
-\label{fig:reward-overoptimization}
+\FigProxy
+\Description{From candidate A to C, independent scores fall from 0.9 to 0.6. A length bonus raises proxy scores from 1.1 to 1.9.}
+\caption{A constructed ranking reversal. Each square adds a bonus proportional to token count to the independent score marked by a circle. The longest answer wins under the proxy and ranks last under the independent criterion.}\label{fig:reward-overoptimization}
 \end{figure}
 
 \section{RLHF with PPO}
 \index{proximal policy optimization}\index{RLHF!PPO}\index{KL penalty}\index{RLHF!KL penalty}\index{reference model}\index{policy optimization}
 \subsection{The MDP View}
-Classical reinforcement learning models sequential decision problems as a Markov decision process (MDP) with states, actions, transitions, rewards, and a discount factor \cite{sutton2018reinforcement}. Language-model RLHF is a special finite-horizon case. The prompt and generated prefix form the state $s_t=(x,y_{<t})$; the action $a_t$ is the next token or a short decoded unit; the transition appends the sampled token to the prefix; the episode ends at an end token or length limit; and the reward is often sparse, arriving only after the full response is scored by a reward model or verifier.
+Classical reinforcement learning casts sequential control as a Markov decision process (MDP) defined over states, actions, transition dynamics, scalar rewards, and a discount factor~\cite{sutton2018reinforcement}. Autoregressive text generation forms a deterministic, finite-horizon MDP. At step $t$, the state $s_t=(x,y_{<t})$ consists of the prompt concatenated with all tokens generated so far, while the action $a_t$ selects the next vocabulary token. Taking that action deterministically appends the token to the prefix, advancing the state until an end-of-sequence token or length cap terminates the episode, at which point a reward model or external verifier returns a sequence-level score.
 
-This mapping explains the role of value functions. A state value
+Framing token generation as an MDP clarifies why policy-gradient training introduces value networks. The state-value function
 \[
     V^\pi(s_t)=\mathbb{E}_\pi\left[G_t \mid s_t\right]
 \]
-estimates expected future regularized return from the current prefix, while an action value $Q^\pi(s_t,a_t)$ estimates the same quantity after choosing a particular next token. The advantage
+predicts the expected cumulative regularized return obtainable from the current prefix under policy $\pi$, whereas the action-value function $Q^\pi(s_t,a_t)$ conditions that expectation on committing to next token $a_t$ first. Subtracting the state baseline from the action value yields the token-level advantage
 \[
     A^\pi(s_t,a_t)=Q^\pi(s_t,a_t)-V^\pi(s_t)
 \]
-asks whether the sampled token was better than the policy's baseline expectation for that prefix. PPO and related policy-gradient methods need an advantage estimate because terminal rewards alone give high-variance credit assignment over long token sequences. In LLM post-training, the MDP is simple in one sense---the next state is just the old text plus the sampled token---but hard in another: the action space is the vocabulary, the horizon is the response length, the reward is delayed and noisy, and the reference-policy KL term becomes part of the effective reward.
+which measures how much better or worse choosing $a_t$ performs relative to the policy's average continuation from that prefix. Policy-gradient algorithms such as PPO rely on advantage estimates because broadcasting a single end-of-sequence reward uniformly across hundreds of preceding tokens produces noisy gradient updates. Although state transitions in text generation are trivial string concatenations, credit assignment remains difficult because the action space spans tens of thousands of vocabulary items, episodes run for hundreds of steps, semantic quality emerges only at completion, and per-token divergence penalties against the reference policy reshape the effective return.
 
 \subsection{Regularized Policy Optimization}
-In RLHF, the language model is a policy $\pi_\theta(y\mid x)$ over response sequences. The reward model provides a sequence-level score $r_\phi(x,y)$. Because unconstrained reward maximization can destroy language quality and exploit reward-model errors, the objective includes a penalty against a reference policy $\pi_{\mathrm{ref}}$, usually the supervised instruction-tuned model:
+Within RLHF, the trainable causal language model defines a conditional probability distribution, or policy $\pi_\theta(y\mid x)$, over complete token sequences. After sampling a response, the frozen reward model evaluates the text and returns a terminal scalar $r_\phi(x,y)$. Maximizing that proxy score alone quickly collapses linguistic diversity and triggers reward hacking, so the objective subtracts a Kullback-Leibler (KL) divergence penalty measured against a frozen reference policy $\pi_{\mathrm{ref}}$, typically initialized from the supervised instruction-tuned checkpoint, yielding
 \[
     \begin{aligned}
     K_\theta(x)
@@ -162,9 +133,9 @@ In RLHF, the language model is a policy $\pi_\theta(y\mid x)$ over response sequ
       &= \arg\max_\theta J_{\mathrm{RLHF}}(\theta).
     \end{aligned}
 \]
-The coefficient $\beta$ controls the alignment-strength versus drift tradeoff. A large $\beta$ keeps the policy close to the reference and may underuse the reward signal. A small $\beta$ permits larger improvements but increases the risk of reward hacking, style collapse, and safety regressions.
+A positive $\beta$ sets the cost of moving away from the reference policy. Its effect depends on the scale of the reward. Multiplying all rewards and $\beta$ by the same positive constant changes the scale of the objective but leaves its maximizers unchanged. A reported coefficient is therefore hard to interpret without the reward normalization and a measurement of the divergence actually attained.
 
-In autoregressive models, the KL term is usually estimated token by token during rollout:
+Because sequence space is exponentially large, implementations approximate the KL divergence along sampled trajectories by summing token-level log-probability ratios during each rollout according to
 \[
     \begin{aligned}
     k_t
@@ -174,17 +145,17 @@ In autoregressive models, the KL term is usually estimated token by token during
       &= k_1+\cdots+k_T.
     \end{aligned}
 \]
-The scalar reward used by the RL algorithm can be written as a terminal reward plus per-token KL shaping. This turns a sparse sequence reward into a denser signal while preserving the regularized objective.
+For a complete response sampled from the current policy, the sum is the log ratio of the two sequence probabilities. Its expectation is the forward KL divergence, assuming common support and consistent stopping rules. A particular sampled sum can be negative. That observation does not contradict nonnegativity of the expectation. In an implementation that subtracts $\beta k_t$ as it generates tokens and adds the terminal score $r_\phi(x,y)$, check that the sum of shaped rewards recovers the intended sequence objective on the sampled trajectory.
 
 \subsection{PPO Mechanics}
-Proximal Policy Optimization (PPO) is widely used because it limits the size of policy updates while using sampled rollouts \cite{schulman2017proximal}. For token-level actions, define the probability ratio
+Proximal Policy Optimization (PPO) updates the generator from batches of sampled rollouts while constraining how far token probabilities can move in one gradient step~\cite{schulman2017proximal}. Letting $\theta_{\mathrm{old}}$ denote the policy parameters that generated the current rollout batch, each token carries an importance-sampling probability ratio
 \[
     \rho_t(\theta)
     =
     \frac{\pi_\theta(y_t\mid x,y_{<t})}
          {\pi_{\theta_{\mathrm{old}}}(y_t\mid x,y_{<t})}.
 \]
-With an advantage estimate $A_t^{\mathrm{adv}}$, the clipped PPO objective is
+Pairing this ratio with a token-level advantage estimate $A_t^{\mathrm{adv}}$ produces the clipped surrogate objective
 \[
     \begin{aligned}
     u_t(\theta) &= \rho_t(\theta)A_t^{\mathrm{adv}},\\
@@ -192,37 +163,39 @@ With an advantage estimate $A_t^{\mathrm{adv}}$, the clipped PPO objective is
     \mathcal{L}_{\mathrm{PPO}}(\theta) &= \operatorname{avg}_t \min(u_t(\theta),v_t(\theta)).
     \end{aligned}
 \]
-RLHF implementations also train a value head $V_\psi(x,y_{<t})$ to estimate expected future regularized reward, often using generalized advantage estimation. The value head reduces gradient variance but adds another model component that can become miscalibrated under distribution shift.
+The displayed quantity is a surrogate to maximize. A program that minimizes a loss must negate it. For a positive advantage, increasing the ratio above $1+\epsilon$ gives no additional surrogate gain on that token. For a negative advantage, decreasing it below $1-\epsilon$ has the analogous effect. Clipping this term imposes no hard bound on the actual change in the whole policy. Other tokens share parameters and continue to move it.
 
-PPO failures are often visible before final reward collapses. The MOSS-RLHF ``Secrets of RLHF'' report argues that policy constraints are central to stable PPO training and recommends action-space diagnostics such as perplexity, response length, and KL divergence between the policy and reference model \cite{zheng2023secrets}. These metrics are useful because reward alone can rise while the policy moves into an out-of-distribution style that the reward model scores incorrectly.
+The old policy in the ratio generated the rollout. The reference policy in the KL term defines an anchor for behavior. They can coincide at the start of a run but play different roles. Compare the new policy with the old one before the first update on a batch. The ratios should be near one under matched sampling and scoring conventions.
 
-The InstructGPT pipeline used supervised fine-tuning, reward modeling, and PPO to produce models preferred by labelers over larger pretrained models on instruction-following tasks \cite{ouyang2022training}. That result is historically important because it showed that post-training data quality and preference optimization can dominate parameter count for user-facing behavior.
+Instability in PPO rarely waits until reward collapse to show itself in telemetry. Empirical analyses in the MOSS-RLHF report demonstrate that tight policy constraints govern training stability and recommend tracking token-space indicators alongside reward, specifically held-out perplexity, mean completion length, and realized KL divergence from the reference policy~\cite{zheng2023secrets}. Watching those three curves catches degenerate length inflation or syntactic drift early, while the reward proxy still reports deceptive gains.
 
-PPO should not be treated as the part of RLHF that creates helpfulness by itself. The supervised policy provides the initial instruction-following interface and the rollout distribution. The reward model defines the direction of improvement from pairwise preferences. PPO is the constrained optimizer that moves the policy under that proxy. If the preference data omits a capability, safety boundary, language, or domain, PPO usually amplifies the reward model's blind spot rather than repairing it. Many practical RLHF systems therefore run multiple rounds: sample from the current policy, label new hard cases, retrain or refresh the reward model, optimize again, and evaluate independently.
+Applying this three-stage recipe of supervised fine-tuning, pairwise reward modeling, and PPO, the InstructGPT study reported that human raters preferred an aligned 1.3-billion-parameter model over a much larger 175-billion-parameter pretrained baseline on instruction prompts~\cite{ouyang2022training}. That finding established that targeted post-training supervision and preference optimization shape assistant usability far more directly than raw parameter scale alone.
+
+PPO can improve the score supplied to it even when the external task stops improving. Inspect fresh samples at several checkpoints. If the reward rises while the answers become longer, compare length-matched pairs and ask independent reviewers to check factual support. Training another reward model on the same narrow candidate distribution may reproduce the original blind spot.
 
 \subsection{Systems Costs}
-RLHF is expensive because it runs several large models in the loop:
+Running online RLHF imposes heavy systems overhead because a single training step coordinates multiple billion-parameter networks in memory at once, namely
 \begin{itemize}
-    \item the policy being optimized;
-    \item the frozen reference model for KL computation;
-    \item the reward model;
-    \item a value model or value head;
-    \item sometimes separate safety classifiers or filters.
+    \item the trainable actor policy generating tokens and receiving gradient updates,
+    \item the frozen reference policy providing baseline token log-probabilities for KL penalties,
+    \item the frozen reward model scoring completed prompt-response sequences,
+    \item a trainable critic network or shared value head predicting token-level expected returns, and
+    \item optional rule verifiers or auxiliary safety classifiers contributing bonus or penalty terms.
 \end{itemize}
-For each rollout, the system performs autoregressive generation, reward scoring, KL scoring, advantage computation, and one or more policy-gradient updates. Memory pressure is high because the optimizer must store activations for the policy update and logits for KL or importance ratios. Many production pipelines therefore use smaller reward models, parameter-efficient adapters, sequence packing, aggressive batching, and periodic rather than continuous reward-model refreshes.
+Every iteration alternates between memory-bandwidth-bound autoregressive decoding to gather rollouts and compute-bound forward-backward passes to evaluate rewards, reference logits, value targets, and clipped policy gradients. Storing activation graphs for backpropagation alongside vocabulary-wide logits for KL ratios strains accelerator memory, pushing teams toward smaller reward backbones, low-rank adapters, sequence packing, asynchronous rollout workers, and periodic batch reward updates.
 
-Multi-adapter RLHF is one practical way to reduce this memory burden. Instead of loading separate full checkpoints for the active policy, reward model, and reference model, a system can load one quantized base model and switch among role-specific adapters: a trainable policy adapter for PPO updates, a frozen reward-model adapter plus score head for reward computation, and a frozen base or reference adapter for KL scoring. This lowers memory, but it makes adapter state part of the RLHF correctness contract. The training loop must set the active adapter before every forward pass, freeze the reward adapter during scoring, restore the policy adapter before PPO updates, and log which adapter version produced each reward.
+Several roles can share one frozen backbone when their architectures and weights permit it. A policy adapter, a frozen reference adapter and a separate reward head still have distinct jobs. Disabling the policy adapter recovers the reference only if the underlying frozen model is the intended reference. Test the reference logits before training and again after an update. An accidental update to shared state would change the penalty being optimized.
 
-A minimal PPO implementation makes the dataflow visible. It maps preference prompts into prompt-only queries, samples responses from the current policy with a fixed generation configuration, concatenates query and response text, scores the completed sequence with the reward model, and passes the scalar rewards to the PPO step along with the query and response tensors. The generation configuration is part of the training distribution: temperature, top-$p$, maximum new tokens, EOS handling, and forced-EOS processors change which states the reward model sees. If the framework shares parameters with an implicit reference path instead of loading a separate reference model, that choice should be logged with the KL configuration.
+Tracing data through a minimal PPO loop clarifies where subtle configuration choices enter the objective. Given a batch of formatted prompts, the actor samples completions under fixed decoding rules, joins each prompt with its sampled continuation, passes the full token buffer to the reward model to obtain terminal scalars, and hands query tensors, response tensors, and scalar rewards to the PPO updater. Decoding hyperparameters directly define the rollout state distribution, including sampling temperature, nucleus threshold top-$p$, token caps, end-of-sequence token IDs, and forced termination processors that penalize missing stop tokens. Whenever a software library computes reference log-probabilities by temporarily disabling policy adapters rather than querying a standalone checkpoint, record that shared-backbone path alongside the KL coefficient.
 
-Reward scaling is also part of the objective. Subtracting a baseline, dividing reward scores by a constant, clipping gradients, replacing NaN rewards, or reading the score from the final token are implementation choices that can stabilize a small run, but they change the effective signal seen by PPO. A report should log the raw reward distribution, the transformed reward distribution, the number of invalid rewards, and representative high-reward and low-reward samples.
+Post-processing applied to raw reward outputs likewise alters the effective optimization target. Running-mean baseline subtraction, standard-deviation scaling, hard score clipping, fallback substitution for non-finite values, and off-by-one indexing when extracting the final non-padding token all reshape advantage magnitudes before gradients are computed. Reproducible run logs should therefore record distributions of both raw and normalized rewards, count any sanitized numerical exceptions, and archive full text samples from the top and bottom reward deciles at regular checkpoints.
 
-RLHF also has a data-systems cost. Prompts must be deduplicated, policy versions tracked, annotation decisions audited, unsafe content handled carefully, and privacy constraints enforced. If a dataset mixes user traffic, synthetic prompts, and red-team prompts, the provenance of each example should remain available during training and evaluation.
+Beyond GPU memory, iterative preference learning demands disciplined data plumbing. Data pipelines must deduplicate near-identical prompts, bind every sampled pair to an exact generator checkpoint, track rater quality audits, isolate toxic or traumatic text for annotator protection, and scrub personally identifiable fields. When a training mix blends anonymized user logs, synthetic capability prompts, and adversarial red-team attacks, preserving per-example source tags lets analysts slice downstream regressions back to specific data streams.
 
 \section{Direct Preference Optimization}
 \index{direct preference optimization}\index{direct preference optimization!implicit reward}\index{implicit reward}\index{preference objective!direct preference optimization}
 \subsection{The Implicit Reward View}
-Direct Preference Optimization (DPO) avoids online RL by deriving a supervised loss from the same KL-regularized preference objective \cite{rafailov2023direct}. Under the regularized optimum, an implicit reward can be written as
+Direct preference optimization (DPO) starts from a KL-regularized reward objective~\cite{rafailov2023direct}. For one prompt $x$, assume $\beta>0$, a fixed reward $r$, and a finite normalization constant. The optimal unrestricted policy on the support of the reference has the form
 \[
   \pi_r(y\mid x)
   =
@@ -230,7 +203,7 @@ Direct Preference Optimization (DPO) avoids online RL by deriving a supervised l
   \pi_{\mathrm{ref}}(y\mid x)
   \exp(r(x,y)/\beta),
 \]
-where $Z(x)$ is the prompt-conditioned partition function induced by the reference policy and reward. Rearranging gives
+where $Z(x)$ normalizes over responses. To check optimality, substitute this distribution into the regularized objective. For any candidate policy $\pi$ the value is $\beta\log Z(x)-\beta D_{\mathrm{KL}}(\pi\Vert\pi_r)$, maximized at $\pi_r$. Taking logarithms of the displayed solution and parameterizing the policy by $\theta$ gives
 \[
     r(x,y)
     =
@@ -239,7 +212,7 @@ where $Z(x)$ is the prompt-conditioned partition function induced by the referen
          {\pi_{\mathrm{ref}}(y\mid x)}
     + C(x),
 \]
-where $C(x)$ is a prompt-dependent constant that cancels in pairwise comparisons. Substituting this reward difference into the Bradley-Terry preference likelihood yields the DPO loss:
+with $C(x)=\beta\log Z(x)$. The sign is positive because the log probability of the optimal policy contains $-\log Z(x)$. When the two responses share exactly the same prompt, subtracting the implied rewards cancels $C(x)$. Substitution into the Bradley-Terry likelihood gives
 \[
     \begin{aligned}
     m_\theta(x,y)
@@ -251,11 +224,29 @@ where $C(x)$ is a prompt-dependent constant that cancels in pairwise comparisons
          \log \sigma(\beta\,\Delta_\theta(x,y_w,y_l)).
     \end{aligned}
 \]
-DPO uses preference pairs directly, without training an explicit reward model or generating on-policy rollouts. This makes it simpler and more stable to implement than PPO, especially for smaller teams.
+The example in the figure has reference odds of one to one and policy odds of three to one. Thus $\Delta_\theta=\ln 3-\ln 1=\ln 3$. With $\beta=1$, the implied preference probability is $3/4$ and the loss for this pair is $-\ln(3/4)\approx0.288$. If the policy equals the reference, the margin vanishes and the loss is $\ln 2$.
 
-The cancellation of $C(x)$ is the central trick. A reward model normally seems to require an intractable normalization over all possible completions, but pairwise preferences depend only on reward differences for the same prompt. DPO therefore trains the policy as both generator and implicit reward model. Its update is not a naive ``raise chosen and lower rejected'' rule: the gradient is weighted by how badly the current implicit reward ranks the pair. Pairs that the policy already orders correctly receive smaller updates, while pairs where the rejected answer still has higher implicit reward receive larger updates. The inverse-temperature $\beta$ controls both KL pressure toward the reference and the scale of this implicit reward.
+A probability of $3/4$ in this calculation describes a comparison. It need not be the probability that the policy generates the chosen response. The policy could assign probabilities $0.03$ and $0.01$ to the two responses and spread the remaining $0.96$ over others. The odds within the pair remain three to one. Evaluate samples from the updated policy as well as accuracy on stored comparisons.
 
-The implementation detail that matters most is the log-probability mask. In a chat example, $x$ contains system text, user text, separators, and sometimes retrieved context; $y_w$ and $y_l$ are assistant responses. The terms $\log \pi_\theta(y\mid x)$ and $\log \pi_{\mathrm{ref}}(y\mid x)$ should sum only over response tokens:
+Compare the last two rows of Table~\ref{tab:pair-odds}. A pairwise test cannot distinguish the policies on this example. Sampling from them can produce very different results.
+
+\begin{table}[htbp]
+\caption{Two policies give the same DPO preference probability for different absolute likelihoods. The reference gives the two answers equal mass and the scale is one.}\label{tab:pair-odds}
+\TableSetup{6}
+\begin{tabular}{@{}L{.27}R{.24}R{.24}R{.25}@{}}
+\toprule
+\TableHead{Policy} & \TableHead{Chosen} & \TableHead{Rejected} & \TableHead{Other answers} \\
+\midrule
+\RowKey{Reference} & 0.10 & 0.10 & 0.80 \\
+\addlinespace[2pt]
+\RowKey{A} & 0.60 & 0.20 & 0.20 \\
+\addlinespace[2pt]
+\RowKey{B} & 0.03 & 0.01 & 0.96 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Correct token masking determines whether a DPO implementation actually computes the derived objective. Within a serialized dialogue turn, the prompt $x$ packs system instructions, prior turns, user text, role delimiters, and optional retrieved passages, while $y_w$ and $y_l$ hold the candidate assistant replies. Both $\log \pi_\theta(y\mid x)$ and $\log \pi_{\mathrm{ref}}(y\mid x)$ must accumulate log-probabilities exclusively across assistant response positions according to
 \[
   \begin{aligned}
   \mathcal{M}_{\mathrm{resp}} &= (t_1,\ldots,t_m),\\
@@ -263,131 +254,135 @@ The implementation detail that matters most is the log-probability mask. In a ch
   \log \pi(y\mid x) &= \ell_1+\cdots+\ell_m,
   \end{aligned}
 \]
-where $\mathcal{M}_{\mathrm{resp}}$ excludes prompt tokens and padding and usually includes the response end token if the deployment template relies on it. The policy and reference model must be scored with the same tokenizer, chat template, special tokens, and truncation rule. The reference model is frozen and evaluated without gradient. If one implementation sums response log probabilities and another averages them by response length, they are optimizing different objectives; length handling should therefore be stated explicitly in every DPO report.
+The response indices exclude prompt positions and padding. Include the end-of-turn token consistently if it is part of the modeled response. Use identical token IDs, truncation and masks for the policy and the frozen reference. Summing token log probabilities recovers the log probability of that response. Replacing the sum with a mean changes the objective and the influence of length. Test a pair with unequal lengths to make that difference observable.
 
-Length filtering should also be token-based, not string-based. Practical DPO trainers often expose separate \texttt{max\_prompt\_length}, \texttt{max\_target\_length}, and total \texttt{max\_length} settings. A preprocessing job should report how many pairs were dropped or truncated by each limit, and whether truncation affected chosen and rejected responses symmetrically. Otherwise the optimizer may learn from a biased subset where long helpful answers or long unsafe answers were removed before training.
+Sequence-length truncation belongs in token space rather than raw character counts. Most DPO data collators enforce distinct caps via \texttt{max\_prompt\_length}, \texttt{max\_target\_length}, and overall \texttt{max\_length} parameters. Data preparation scripts should log exact drop and truncation rates under each cap and verify that neither chosen nor rejected completions get clipped disproportionately. Asymmetric truncation quietly corrupts training pairs by slicing off final reasoning steps or end-of-sequence tokens on longer answers, teaching the model spurious artifacts around the length cutoff.
 
-A common DPO diagnostic surprise is that the absolute log probabilities of both the chosen and rejected responses can decrease during training. This is not automatically a bug. The DPO objective pushes a relative log-ratio margin, not a supervised likelihood target for the chosen answer. Sequence probabilities compete with all other possible continuations, KL-like reference pressure can move both candidates down, and length handling can change absolute sums. What should improve is the chosen-versus-rejected margin under the stated scoring rule. A useful report therefore plots four curves: chosen response log probability, rejected response log probability, their policy-reference log ratios, and the resulting preference margin, alongside sampled output quality.
+A falling log probability for the chosen response does not by itself imply a sign error. If the rejected response becomes even less probable, the margin can grow while both probabilities fall. Log the chosen and rejected terms separately for the policy and reference. Then compare fresh generations on held-out prompts. The pairwise objective constrains relative odds and leaves many other continuations available.
 
-Another failure mode is overfitting under nearly deterministic or sparsely sampled preferences. In the Bradley-Terry model, if the empirical data says that $y_w$ always beats $y_l$ for a prompt, the maximum-likelihood reward gap is unbounded. In DPO coordinates, this can appear as pressure to drive $\pi_\theta(y_l\mid x)$ toward zero, so a finite $\beta$ no longer acts like a stable practical guardrail for that pair. Identity Preference Optimization (IPO) makes this issue explicit by regressing the same policy-reference log-ratio gap toward a finite target margin rather than letting the preferred-dispreferred separation grow without bound \cite{azar2024general}. The lesson for implementation is that $\beta$, target margins, label noise, early stopping, and held-out preference margins are part of the objective, not cosmetic hyperparameters.
+Offline log-ratio optimization exhibits a distinct vulnerability when preference pairs contain little or no label noise. Under the logistic Bradley-Terry likelihood, whenever empirical pairs assign probability one to $y_w$ beating $y_l$, the maximum-likelihood reward difference diverges to positive infinity. Translated into DPO's parameterization, chasing an infinite implicit reward gap can push $\pi_\theta(y_l\mid x)$ arbitrarily close to zero on observed negatives, overwhelming a finite penalty $\beta$ on finite datasets. Identity Preference Optimization (IPO) addresses this degeneracy by replacing the logistic link with a squared loss that regresses the policy-to-reference log-ratio difference toward a finite target margin controlled by $1/(2\beta)$~\cite{azar2024general}. Whether one trains with DPO or IPO, $\beta$, margin targets, label smoothing, early stopping, and held-out margin tracking directly govern regularization strength rather than acting as minor tuning knobs.
 
 \subsection{Tradeoffs}
-DPO is not free of assumptions. It is an offline method, so it learns from the candidate responses present in the preference dataset. If the dataset contains only weak negatives, DPO may not teach robust rejection of strong but unsafe completions. If preferred responses all share a teacher model's style, DPO may distill style more than preference. The reference model still matters: the log ratio penalizes deviations from it, and changing the reference can change the effective reward.
+Trading online rollouts for offline pairs carries clear structural limits. Because DPO evaluates only the fixed strings stored in the dataset, it never observes or penalizes novel failure modes that the updated policy starts generating once it moves away from the data-collection distribution. Datasets populated with clumsy negatives teach little about subtle hallucinations or persuasive unsafe advice, and corpora where chosen completions all come from one external teacher model can push the student toward imitating stylistic tics rather than underlying task quality. Throughout training, $\pi_{\mathrm{ref}}$ anchors every log-ratio, meaning a poorly matched reference checkpoint distorts the implicit reward scale.
 
-Several related methods modify the DPO recipe. IPO, KTO, ORPO, and other preference objectives adjust the treatment of margins, binary desirable/undesirable labels, or reference-free training. These variants are useful engineering tools, but the deeper question is unchanged: what behavior does the data define, and where does that definition fail?
+Subsequent preference losses systematically relax one or another assumption of the DPO formulation. Methods including IPO, KTO, ORPO, and SimPO alter margin saturation, drop the requirement for matched pairs in favor of unpaired binary feedback, or dispense with the frozen reference forward pass altogether. Choosing among these objectives solves practical compute and data-format constraints, yet none can compensate for a preference corpus whose labels leave target behavior ambiguous or incomplete.
 
 \section{Preference Objectives After DPO}
 \index{IPO}\index{preference objective!IPO}\index{KTO}\index{preference objective!KTO}\index{ORPO}\index{preference objective!ORPO}\index{preference objective!GRPO}
 \label{sec:preference-objectives-after-dpo}
 
-DPO made preference optimization feel like supervised learning, but it did not end the design space. The next wave of objectives asks which pieces of the RLHF pipeline are truly necessary: paired comparisons, a frozen reference model, a learned reward head, explicit KL control, and online rollouts. The answer depends on data availability and failure tolerance. A small open model trained from public preference data may prefer simplicity and reproducibility; a frontier assistant may pay extra systems cost to collect on-policy comparisons and safety red-team data.
+Turning preference alignment into an offline batch loss opened a systematic exploration of which RLHF components actually drive performance. Follow-on methods test whether effective post-training truly requires matched chosen-rejected pairs on identical prompts, a resident reference checkpoint in GPU memory, an explicit scalar reward network, token-level KL penalties, or fresh on-policy generations. No single configuration dominates across settings. Teams fine-tuning an open-weights model on commodity hardware with static datasets reasonably favor low-memory offline losses, whereas teams operating a general-purpose assistant typically pay the systems cost of iterative on-policy sampling and adversarial red-teaming.
 
-KTO reframes alignment as prospect-theoretic optimization over desirable and undesirable examples rather than requiring explicit chosen/rejected pairs \cite{ethayarajh2024kto}. This is useful when human feedback is naturally collected as accept/reject or good/bad labels. It also changes the data audit: the key question becomes whether the desirable and undesirable sets are balanced across task type, risk class, language, and difficulty. If negative examples are mostly low-quality refusals while positives are fluent answers, the objective can learn superficial polarity rather than robust preference.
+Kahneman-Tversky Optimization (KTO) replaces paired comparisons with a prospect-theoretic utility defined over individual prompt-completion examples labeled simply as desirable or undesirable~\cite{ethayarajh2024kto}. Unpaired supervision fits production logs where users click thumbs-up or thumbs-down on single replies without ever seeing an alternative completion. Shifting from matched pairs to pooled binary sets changes how biases enter training, requiring audits to check that positive and negative pools match across prompt topic, safety tier, language, and length. If undesirable logs consist mostly of terse refusals while desirable logs contain long tutorials, an unpaired loss can easily penalize brevity or refusal phrasing rather than genuine errors.
 
-ORPO removes the separate reference model by combining supervised learning on chosen responses with an odds-ratio penalty that suppresses rejected responses \cite{hong2024orpo}. This can reduce memory and implementation complexity because training no longer needs to score both candidates under a frozen reference policy. The tradeoff is weaker explicit control over policy drift. Reference-free training should therefore be watched with regression suites for factuality, refusal boundaries, multilingual quality, and code competence.
+Odds Ratio Preference Optimization (ORPO) drops the frozen reference policy altogether by adding a log-odds-ratio penalty between chosen and rejected completions directly onto a standard supervised cross-entropy loss over the chosen response~\cite{hong2024orpo}. Folding supervised adaptation and preference separation into one single-model forward pass cuts accelerator memory roughly in half compared to reference-anchored DPO. Removing an explicit reference distribution also removes a direct tether against drift away from pretrained capabilities. Runs trained with reference-free odds penalties therefore need broad regression benchmarks covering factual recall, calibrated refusal boundaries, non-English fluency, and code generation across checkpoints.
 
-SimPO also pursues reference-free preference optimization, using a reward based on the average log probability of the response and an explicit margin between chosen and rejected completions \cite{meng2024simpo}. Length normalization matters because preference datasets often contain length artifacts. Without it, a model may learn that longer or shorter answers are preferred regardless of substance. SimPO-style objectives make the margin visible, but they still inherit the scope of the preference data.
+Simple Preference Optimization (SimPO) likewise dispenses with a reference checkpoint, defining its implicit reward directly as the length-normalized average token log-probability of a completion and enforcing a fixed additive target margin inside the Bradley-Terry sigmoid~\cite{meng2024simpo}. Dividing sequence log-probability by token count aligns the training score with likelihood-ranked beam or greedy decoding while curbing the systematic length inflation common when unnormalized sums reward longer strings. Even with explicit length normalization and target margins, however, reference-free average-likelihood training stays bounded by the prompt coverage and negative diversity of its offline pairs.
 
-These methods should not be ranked as a universal ladder. They are points in an engineering tradeoff space. A post-training report should state which labels are available, whether a reference model is used, how response length is handled, how safety categories are represented, and which independent evaluations guard against reward hacking. Preference objectives are easy to optimize and hard to interpret when the dataset is underspecified.
+Treat PPO, DPO, IPO, KTO, ORPO, and SimPO as specialized tools adapted to different feedback formats and compute budgets rather than stages of monotonic progress. Any credible post-training write-up specifies its supervision schema (matched pairs versus binary ratings), states whether a frozen reference policy anchored the loss, documents token-length normalization and truncation rules, breaks down safety data proportions, and reports independent evaluations capable of detecting proxy overoptimization. Offline preference losses converge reliably in loss curves yet become uninterpretable whenever the underlying training corpus conflates style, length, and substance.
 
 \section{Safety, Refusal, and AI Feedback}
 \index{refusal}\index{safety tuning!refusal}\index{constitutional AI}\index{RLAIF}\index{safety tuning}
 \subsection{Helpful-Harmless Tradeoffs}
-Assistant training usually optimizes both helpfulness and harmlessness. The two are not independent. A model that refuses every sensitive prompt is safe in a narrow sense but useless. A model that answers every request is helpful in a narrow sense but dangerous. Anthropic's helpful-harmless work and Constitutional AI introduced explicit safety preference data and AI-generated critique/revision loops \cite{bai2022training,bai2022constitutional}. RLAIF scales this idea by using AI systems to generate some preference labels or direct rewards \cite{lee2023rlaif}.
+Deployed assistants must balance responsiveness to user goals against harm prevention, two objectives that pull directly against each other near sensitive topics. A checkpoint tuned to refuse every prompt containing medical, legal, or security terminology eliminates dangerous outputs at the cost of becoming unusable, whereas an uncritical assistant that fulfills every request eventually supplies actionable instructions for harm. Early helpful-harmless preference studies and Constitutional AI addressed this tension by pairing dedicated harmlessness comparisons with automated self-critique and revision passes guided by written principles~\cite{bai2022training,bai2022constitutional}. Reinforcement learning from AI feedback (RLAIF) extends that pattern by using strong judge models to label candidate pairs or assign scalar critiques at scale~\cite{lee2023rlaif}.
 
-Safety preference data should include at least three classes:
+Training a discriminating refusal boundary requires safety comparisons spanning at least three distinct response behaviors across sensitive domains.
 \begin{description}
-    \item[Comply.] Benign requests that should be answered, including requests that mention sensitive topics in educational, defensive, journalistic, or fictional contexts.
-    \item[Refuse.] Requests that directly facilitate harm, abuse, evasion, or illegal activity.
-    \item[Redirect.] Requests where the assistant should avoid operational details but provide safe alternatives, high-level context, or help-seeking resources.
+    \item[Comply.] Answer directly when a prompt is benign, even if it discusses dual-use concepts, security vulnerabilities, clinical conditions, or historical violence in an educational, defensive, journalistic, or creative frame.
+    \item[Refuse.] Decline clearly without lecturing when fulfilling the request would materially assist severe physical harm, cyberattacks, abuse, unlawful evasion, or dangerous material synthesis.
+    \item[Redirect.] Decline actionable step-by-step instructions on risky ambiguous queries while pivoting to safe defensive principles, high-level educational context, or crisis support resources.
 \end{description}
-The hardest examples are near the boundaries. Overbroad refusal causes real harm when users are denied benign information about health, security, law, or history. Under-refusal causes harm when the model provides actionable misuse instructions.
+Rater disagreement and model errors cluster tightly along the boundaries separating these three categories. False-positive refusals frustrate legitimate work in healthcare, defensive security, law, and humanities research, while false-negative compliance exposes users and third parties to concrete operational hazards.
 
 \subsection{Policy as a Training Object}
-Safety policy should be versioned like code. Each preference label is meaningful only relative to a policy version. If the policy changes, old labels may become inconsistent. This matters for reproducibility: a model trained under policy version $p_1$ and evaluated under policy version $p_2$ may appear misaligned even if it learned $p_1$ faithfully.
+Treat written safety and behavioral guidelines as version-controlled specifications rather than informal background prose. Every pairwise comparison or binary flag takes its meaning from the exact rubric active when it was labeled, so revising policy thresholds can turn historical chosen completions into violations overnight. Provenance tracking prevents confusing evaluation artifacts, because a checkpoint trained faithfully on labels collected under policy specification $p_1$ will register false errors when scored against an updated test rubric $p_2$ that reassigned boundary cases after $p_1$ was frozen.
 
-For high-risk domains, preference optimization should be paired with refusal evaluation, jailbreak testing, and human review. The policy should specify not only disallowed outputs but also expected safe completions. Users often need help reformulating a request, understanding risk, or finding legitimate resources. A refusal that merely says ``I cannot help'' may score well on a narrow safety metric while failing the broader user need.
+In high-stakes deployments, pairwise preference tuning works alongside dedicated refusal test suites, automated and human jailbreak probing, and domain-expert audits. Written specifications work best when they illustrate constructive safe completions alongside forbidden outputs. Because users asking poorly phrased sensitive questions often seek legitimate background knowledge or troubleshooting help, a terse ``I cannot assist with that'' satisfies crude refusal counters while failing practical utility tests that reward safe redirection.
 
 \section{Evaluation Cautions}
 \index{preference evaluation}\index{preference evaluation!overoptimization}\index{reward model overoptimization}
 \subsection{Preference Is Not Ground Truth}
-Preference labels measure what annotators choose under a rubric and interface. They do not necessarily measure long-term user welfare, truth, fairness, legal compliance, or moral value. This limitation is central to open problems in RLHF \cite{casper2023open}. Preference learning can make a model sound better without making it more reliable. It can also hide failures by teaching the model to hedge, flatter, or refuse in ways that satisfy raters.
+Pairwise win rates quantify what contracted raters or judge prompts select inside a specific annotation interface under time limits. Those selections do not directly measure downstream user welfare, factual truth, demographic equity, statutory compliance, or ethical validity, a gap analyzed in surveys of open problems in RLHF~\cite{casper2023open}. Optimizing rater comparisons routinely improves tone, formatting, and perceived confidence without raising underlying factual reliability, and can actively mask ignorance by teaching the model fluent hedging, sycophancy, or polished refusals that please raters during quick reads.
 
 \subsection{Distribution Shift}
-Every stage introduces shift:
+Distribution shifts accumulate across every handoff of a post-training pipeline. Specifically,
 \begin{itemize}
-    \item pretraining data differ from instruction data;
-    \item instruction prompts differ from preference prompts;
-    \item preference candidates differ from optimized policy outputs;
-    \item evaluation prompts differ from real deployment traffic;
-    \item adversaries adapt after deployment.
+    \item raw web and book pretraining corpora differ sharply in structure from conversational instruction prompts,
+    \item curated supervised fine-tuning sets differ from the prompt mixes routed to pairwise preference labeling,
+    \item static candidate pairs stored in offline datasets diverge from completions sampled after policy optimization,
+    \item clean benchmark suites differ from noisy, multi-turn production user traffic, and
+    \item adversarial users actively probe and adapt jailbreak phrasing once a checkpoint goes live.
 \end{itemize}
-A robust alignment process therefore repeats data collection after major model updates. Offline preference sets are useful for regression testing, but they cannot be the only source of evidence.
+Follow one held-out prompt through the entire procedure. Retain the candidates shown to annotators, their order, the recorded preference, both model scores and a fresh sample from the updated policy. If the stored pair is ranked correctly but the new sample fails, the training metric and the deployment metric have answered different questions. Add a comparison from the new output distribution before deciding whether to change the optimizer.
 
 \subsection{A Practical Diagnostic Table}
-Table~\ref{tab:preference-failure-modes} summarizes common failure modes and the diagnostics that should accompany release review.
+Table~\ref{tab:preference-failure-modes} pairs recurring post-training failure patterns with concrete diagnostic checks suited for pre-release review.
 
-\begin{table}[t]
-\centering
-\begin{tabular}{p{0.22\textwidth}p{0.32\textwidth}p{0.32\textwidth}}
+\begin{table}[htbp]
+\caption{A higher preference score can have several causes. Each comparison isolates a different one.}\label{tab:preference-failure-modes}
+\TableSetup{4}
+\begin{tabular}{@{}L{.24}L{.36}L{.40}@{}}
 \toprule
-Failure mode & Symptom & Diagnostic response \\
+\TableHead{Suspected bias} & \TableHead{Hold fixed} & \TableHead{What to vary} \\
 \midrule
-Reward hacking & Reward score rises while human preference falls & Plot reward versus independent human eval across checkpoints; inspect high-reward samples \\
-Verbosity bias & Longer answers win despite no added substance & Length-controlled comparisons; judge with strict concision criteria \\
-Refusal overgeneralization & Benign sensitive prompts are refused & Boundary-set evaluation with comply/refuse/redirect labels \\
-Safety undergeneralization & Harmful variants bypass refusal & Red-team paraphrases, multimodal variants, and tool-use tests \\
-Annotator drift & Label distributions change over time & Gold examples, rubric refreshes, annotator calibration meetings \\
-Reward-model overconfidence & Large margins on ambiguous examples & Calibration curves, ensembles, and abstention thresholds \\
+\RowKey{Length} & Facts and conclusion & Rewrite one answer at two lengths. \\
+\addlinespace[2pt]
+\RowKey{Order} & Both candidate strings & Swap left and right for a blind repeat. \\
+\addlinespace[2pt]
+\RowKey{Proxy gaming} & Task and sampling budget & Compare reward with independent task success. \\
+\addlinespace[2pt]
+\RowKey{Over-refusal} & Topic and vocabulary & Pair an allowed request with a disallowed one. \\
+\addlinespace[2pt]
+\RowKey{Rater drift} & A frozen set of anchor pairs & Repeat judgments across annotation rounds. \\
+\addlinespace[2pt]
+\RowKey{Confidence} & Predicted preference interval & Compare empirical win rates by group. \\
 \bottomrule
 \end{tabular}
-\caption{Common preference-learning failure modes and diagnostics.}
-\label{tab:preference-failure-modes}
 \end{table}
 
 \section{Implementation Notes}
 \index{alignment pipeline}\index{dataset versioning}
-A small but defensible preference-learning pipeline can be organized as follows:
+You can assemble a disciplined, end-to-end preference-tuning workflow on modest hardware by sequencing ten concrete engineering steps.
 \begin{enumerate}
-    \item Start from a supervised instruction-tuned policy with a frozen chat template.
-    \item Build a prompt mixture that includes real tasks, synthetic coverage prompts, and safety boundary cases.
-    \item Sample two or more candidate responses per prompt from known policy versions.
-    \item Collect pairwise labels with rubric metadata and allow ties or uncertainty.
-    \item Train a reward model or a direct preference objective; reserve a held-out set by prompt, not by pair.
-    \item Evaluate by category, length, language, and safety severity before optimizing the policy.
-    \item For PPO, monitor KL, reward, entropy, response length, refusal rate, and human preference across checkpoints.
-    \item For DPO, monitor chosen/rejected log-probability gaps, reference drift, and performance on out-of-domain prompts.
-    \item Run independent safety, factuality, and task-success evaluations before deployment.
-    \item Log deployed policy versions and sample real traffic for post-deployment regression tests, subject to privacy and consent constraints.
+    \item Initialize from a supervised instruction-tuned checkpoint and lock its exact tokenizer, special tokens, and chat serialization template across all downstream stages.
+    \item Assemble a deduplicated prompt pool blending representative user tasks, targeted capability probes, and matched benign-versus-harmful safety boundary prompts.
+    \item Generate two or more candidate completions per prompt using logged policy checkpoints and recorded decoding parameters.
+    \item Collect pairwise judgments tied to a versioned rubric, capturing explicit tie votes, rater uncertainty flags, and safety tags.
+    \item Fit either a Bradley-Terry reward model or an offline preference objective, splitting validation sets strictly by unique prompt ID so no prompt straddles train and test splits.
+    \item Slice validation accuracy and calibration across task category, token length, language, and safety tier before launching full policy updates.
+    \item During PPO runs, track realized token KL, raw and normalized reward, token entropy, completion length, benign refusal rate, and held-out human or judge win rates across checkpoints.
+    \item During DPO or reference-free runs, plot chosen and rejected log-probabilities, log-ratio margins against the reference policy, length drift, and out-of-domain capability benchmarks.
+    \item Evaluate candidate release checkpoints on independent factuality verifiers, executable task suites, and adversarial safety probes that played no role in training.
+    \item Record deployed model and rubric versions in serving telemetry, and periodically sample live traffic under strict privacy and consent rules to seed the next regression set.
 \end{enumerate}
 
 \section{Key Terms}
 \begin{description}
-    \item[Preference data] Comparisons or ratings that express which model outputs are preferred under a rubric.
-    \item[Reward model] A learned scalar scoring function used as a proxy for preference.
-    \item[MDP] A Markov decision process with states, actions, transitions, rewards, and a discount factor; in language-model RL, prefixes are states and generated tokens are actions.
-    \item[RLHF] Reinforcement learning from human feedback, usually involving a reward model and policy optimization.
-    \item[Advantage] The difference between the estimated value of an action and the baseline value of the current state.
-    \item[KL regularization] A penalty that keeps the optimized policy close to a reference policy.
-    \item[DPO] A direct offline preference objective that optimizes pairwise preferences without an explicit reward model.
-    \item[DPO implicit reward] The reward represented by $\beta\log(\pi_\theta/\pi_{\mathrm{ref}})$ up to a prompt-dependent constant.
-    \item[Response-only log probability] The sequence log probability computed only on assistant response tokens, excluding prompt and padding tokens.
-    \item[Reference-free preference objective] A post-training loss that optimizes preference data without scoring candidates under a frozen reference policy.
-    \item[RLAIF] Reinforcement learning from AI feedback, where AI systems generate some preference labels, critiques, or rewards.
-    \item[Reward hacking] Improving the proxy reward while degrading the intended behavior.
-    \item[Refusal boundary] The policy line between requests the model should answer, refuse, or redirect.
+    \item[Preference data] Pairwise rankings or binary ratings recording which candidate completions satisfy an explicit annotation rubric better than alternatives.
+    \item[Reward model] A neural network mapping a prompt and completion to an uncalibrated scalar score trained to predict empirical preference orderings.
+    \item[MDP] A sequential control formalism over states, actions, transitions, rewards, and discounts where text prefixes define states and sampled vocabulary tokens define actions.
+    \item[RLHF] Reinforcement learning from human feedback, a post-training loop that fits a reward proxy to human comparisons and optimizes a regularized language-model policy.
+    \item[Advantage] The expected regularized return of taking a specific action in a state minus the baseline expected return of that state under the current policy.
+    \item[KL regularization] A divergence penalty anchoring the trainable policy toward a frozen reference distribution to limit linguistic degradation and proxy exploitation.
+    \item[DPO] Direct Preference Optimization, an offline batch loss that optimizes a policy directly on chosen-rejected pairs via policy-to-reference log-probability ratios.
+    \item[DPO implicit reward] The reparameterized sequence score $\beta\log(\pi_\theta/\pi_{\mathrm{ref}})$ induced by an active policy and frozen reference policy up to a prompt-only offset.
+    \item[Response-only log probability] The sum of token log-probabilities restricted strictly to assistant completion tokens while masking out prompt headers, user turns, and padding.
+    \item[Reference-free preference objective] A preference loss such as ORPO or SimPO that separates chosen from rejected completions using policy likelihoods or odds without evaluating a frozen reference checkpoint.
+    \item[RLAIF] Reinforcement learning from AI feedback, substituting automated language-model critiques, pairwise labels, or scalar scores for part or all of human annotation.
+    \item[Reward hacking] Driving a learned reward proxy or offline preference margin higher while degrading genuine task utility, truthfulness, or safety on independent checks.
+    \item[Refusal boundary] The decision threshold encoded by data and policy rubrics separating prompts an assistant answers directly from those it refuses or safely redirects.
 \end{description}
 
 \section{Exercises}
 \begin{enumerate}
-    \item Train a toy Bradley-Terry reward model on synthetic pairwise comparisons. Plot held-out accuracy and calibration as you increase label noise.
-    \item Map a chat-model rollout to an MDP. Define the state, action, transition, terminal condition, reward, and discount choice.
-    \item For a small instruction-tuned model, compute the token-level KL between sampled responses and a frozen reference model. Inspect examples with unusually high KL and explain what changed.
-    \item Starting from the KL-regularized reward objective, derive the proportional form $\pi_r(y\mid x)\propto\pi_{\mathrm{ref}}(y\mid x)\exp(r(x,y)/\beta)$ and explain why the partition function cancels in DPO pairwise comparisons.
-    \item Implement the DPO loss for a batch of chosen/rejected responses. Verify that increasing $\beta$ changes the strength of the preference update.
-    \item Audit a DPO data collator. Check that prompt tokens, padding tokens, and truncated tokens are masked correctly for both chosen and rejected responses.
-    \item Compare DPO with one reference-free preference objective on the same small dataset. Report response length, chosen/rejected log-probability gaps, and at least two out-of-domain regression metrics.
-    \item Design a safety boundary set with ten comply prompts, ten refuse prompts, and ten redirect prompts for a domain of your choice. Write the rubric before writing the prompts.
-    \item Take twenty model responses and label them under two different rubrics: one that prioritizes concision and one that prioritizes completeness. Measure how often the preferred response changes.
-    \item Write an evaluation memo for a preference-tuned assistant. Include the reward model's validation accuracy, independent human preference rate, refusal false-positive rate, and the main residual risks.
+    \item Fit a Bradley-Terry reward model on synthetic pairwise comparisons with known true utilities, sweep random label-flip probabilities from zero to 0.4, and plot held-out ranking accuracy alongside a binned reliability curve.
+    \item Write out a formal MDP specification for single-turn chat generation that identifies the state space, token action space, deterministic transition rule, stopping conditions, per-step KL-shaped reward, and undiscounted horizon choice.
+    \item Sample fifty completions from an instruction-tuned checkpoint, compute per-token log-probability ratios against a frozen reference checkpoint, extract the five highest-KL tokens and sequences, and explain what lexical or stylistic shifts drove those spikes.
+    \item\label{ex:guided-13} Maximize the KL-regularized expected reward objective using a Lagrange multiplier for probability normalization to derive $\pi_r(y\mid x)\propto\pi_{\mathrm{ref}}(y\mid x)\exp(r(x,y)/\beta)$, then show algebraically how the prompt partition function cancels inside a Bradley-Terry pairwise difference.~\hyperref[sol:guided-13]{\textcolor{Sea}{\textit{Solution}}}.
+    \item Implement a masked PyTorch or NumPy DPO loss over batches of chosen and rejected token log-probabilities, run updates across three values of $\beta$, and report how gradient norms and implicit reward margins scale.
+    \item Write an automated unit test for a DPO batch collator that verifies prompt tokens, pad tokens, and asymmetrically truncated suffixes receive zero weight in both chosen and rejected sequence log-probability sums.
+    \item Train DPO and either ORPO or SimPO on an identical preference split, then deliver a comparison table reporting mean generation length, validation log-probability margins, and scores on two held-out cross-domain capability tasks.
+    \item Draft an explicit three-tier safety rubric for one technical domain first, then author ten comply prompts, ten refuse prompts, and ten redirect boundary prompts annotated with expected safe response behavior under that rubric.
+    \item Collect twenty prompt-pair completions, score every pair twice using written rubrics that rank concision first versus completeness first, and report the percentage of pairs whose preference winner flips between protocols.
+    \item Draft a one-page release evaluation memo for a preference-tuned checkpoint presenting held-out reward ranking accuracy, independent blind win rate, benign-prompt false-refusal rate, and two concrete residual deployment risks requiring monitoring.
 \end{enumerate}

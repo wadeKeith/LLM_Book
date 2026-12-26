@@ -28,7 +28,7 @@ ITEM_RE = re.compile(
 WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9'-]*")
 ALIGNMENT_STATUS_RE = re.compile(r"^\|\s*([a-z0-9-]+)\s*\|\s*([^|]+?)\s*\|", re.MULTILINE)
 CONTRACT_RE = re.compile(
-    r"\\paragraph\{Chapter contract\.\}\s*(.+?)(?=\n\s*\n|\\section\{)",
+    r"\\paragraph\{Learning objectives\.\}\s*(.+?)(?=\n\s*\n|\\section\{)",
     re.DOTALL,
 )
 INLINE_COMMAND_RE = re.compile(
@@ -197,6 +197,8 @@ def word_count(text: str) -> int:
 
 
 def prose_paragraphs(text: str) -> list[str]:
+    text = re.sub(r"\\\[.*?\\\]", "\n\n", text, flags=re.DOTALL)
+    text = re.sub(r"\\hyperref\[ex:guided-\d+\][^\n]*?\\quad ", "\n\n", text)
     text = remove_envs(
         text,
         [
@@ -217,6 +219,7 @@ def prose_paragraphs(text: str) -> list[str]:
     text = re.sub(r"\\index\{(?:[^{}]|\{[^{}]*\})*\}", "\n\n", text)
     text = re.sub(r"\\(?:addcontentsline|phantomsection|label)\{[^{}]*\}(?:\{[^{}]*\})?(?:\{[^{}]*\})?", "\n\n", text)
     text = re.sub(r"\\phantomsection\b", "\n\n", text)
+    text = text.replace(r"\par" + "\n" + r"\end{samepage}", "\n\n")
 
     paragraphs: list[str] = []
     for raw in re.split(r"\n\s*\n", text):
@@ -415,6 +418,7 @@ MACRO_REPLACEMENTS = (
 
 def display_text(text: str) -> str:
     text = text.strip()
+    text = re.sub(r"~\\hyperref\[sol:guided-\d+\].*$", "", text)
     text = remove_braced_commands(text, ("index", "label", "Description"))
     text = CITE_RE.sub(r"[cite: \1]", text)
     text = REF_RE.sub(r"[ref: \1]", text)
@@ -468,8 +472,32 @@ def latex_escape(text: str) -> str:
     return "".join(escaped)
 
 
+MATH_COMMANDS = frozenset(
+    "Delta Theta Vert alpha approx arg beta binom delta ell epsilon eta exp hat in infty "
+    "lambda ldots le leq lfloor ll ln log mathbb mathcal mathrm max mid min mu nabla odot "
+    "omega phi pi propto psi rfloor rho sigma sim sqrt sum tau texttt theta times top vert "
+    "xi % , |".split()
+)
+
+
 def tex_text(text: str) -> str:
-    return latex_escape(display_text(text))
+    # Keep inline formulas intact. Escaping the whole paragraph used to turn
+    # the gradient of the loss into a literal string and merge its symbols.
+    chunks = re.split(r"(\$[^$\n]+\$)", text)
+    for i, part in enumerate(chunks):
+        if i % 2:
+            commands = set(re.findall(r"\\([A-Za-z]+|.)", part))
+            if commands - MATH_COMMANDS or "^^" in part:
+                chunks[i] = latex_escape(part)
+            continue
+        plain = display_text(part)
+        plain = re.sub(r"\[cite: ([^\]]+)\]", lambda m: m[0].replace(",", ", "), plain)
+        chunks[i] = latex_escape(plain)
+        if part.startswith(" "):
+            chunks[i] = " " + chunks[i]
+        if part.endswith(" ") and part.strip():
+            chunks[i] += " "
+    return "".join(chunks)
 
 
 def render_bilingual_tex(output_path: Path) -> None:
@@ -487,6 +515,7 @@ def render_bilingual_tex(output_path: Path) -> None:
         r"\documentclass[UTF8,zihao=-4,openany]{ctexbook}",
         r"\usepackage{geometry}",
         r"\usepackage{array}",
+        r"\usepackage{amsmath,amssymb}",
         r"\usepackage{xcolor}",
         r"\usepackage[hidelinks,pdfpagelabels,plainpages=false,hypertexnames=false]{hyperref}",
         r"\geometry{letterpaper,margin=0.85in}",
@@ -499,6 +528,8 @@ def render_bilingual_tex(output_path: Path) -> None:
         r"\newcommand{\UnitRuleLine}{\par\noindent\textcolor{UnitRule}{\rule{\linewidth}{0.4pt}}\par}",
         r"\hypersetup{pdftitle={Bilingual Print Proofing Draft},pdfauthor={Cheng Yin},pdfsubject={Paragraph-level bilingual proofing draft}}",
         r"\begin{document}",
+        r"\raggedright\raggedbottom",
+        r"\pagestyle{plain}",
         r"\frontmatter",
         r"\chapter*{Bilingual Print Proofing Draft}",
         rf"This generated proofing draft contains {len(units)} source units, {aligned} source-level aligned units, and {proofed} proofed units.",

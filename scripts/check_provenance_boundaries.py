@@ -10,6 +10,7 @@ figures, or datasets.
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -20,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BOOK_DIR = ROOT / "book"
 CHAPTER_DIR = BOOK_DIR / "chapters"
-SOURCE_ROOT = Path(os.environ.get("SOURCE_ROOT", ROOT.parent)).resolve()
+SOURCE_ROOT = Path(os.environ.get("SOURCE_ROOT", ROOT.parent / "LLM-learn" / "Reference")).resolve()
 NGRAM_WORDS = int(os.environ.get("PROVENANCE_NGRAM_WORDS", "18"))
 CJK_CHARS = int(os.environ.get("PROVENANCE_CJK_CHARS", "60"))
 MAX_SOURCE_BYTES = int(os.environ.get("PROVENANCE_MAX_SOURCE_BYTES", "5000000"))
@@ -29,6 +30,7 @@ MAX_REPORTED_HITS = 20
 MANUSCRIPT_TEX_FILES = [
     BOOK_DIR / "book.tex",
     BOOK_DIR / "book_zh.tex",
+    BOOK_DIR / "illustrations.tex",
     BOOK_DIR / "preface.tex",
     BOOK_DIR / "ethics.tex",
     BOOK_DIR / "acronym.tex",
@@ -98,10 +100,15 @@ def manuscript_cjk_stream(path: Path) -> tuple[str, list[int]]:
 
 
 def read_source_text(path: Path) -> str:
+    text = path.read_text(encoding="utf-8", errors="ignore")
     if path.suffix.lower() != ".ipynb":
-        return path.read_text(encoding="utf-8", errors="ignore")
+        return text
 
-    data = json.loads(path.read_text(encoding="utf-8", errors="ignore"))
+    # Course mirrors sometimes save the notebook viewer under the notebook name.
+    if text.lstrip().lower().startswith("<!doctype html"):
+        return html.unescape(re.sub(r"<[^>]+>", " ", text))
+
+    data = json.loads(text)
     chunks: list[str] = []
     for cell in data.get("cells", []):
         source = cell.get("source", "")

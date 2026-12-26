@@ -1,148 +1,133 @@
 \chapter{Evaluation, Safety, and Governance}
 \label{ch:evaluation-safety-governance}
 
-\abstract{This chapter closes the book by treating evaluation, safety, and governance as part of LLM engineering rather than as afterthoughts. It covers benchmark design, benchmark contamination, human evaluation, LLM-as-judge methods, long-context and agentic evaluation, multimodal generation evaluation, factuality, hallucination, robustness, red teaming, interpretability, unlearning, watermarking, provenance, privacy, copyright, model cards, dataset documentation, system cards, frontier risk frameworks, operational monitoring, incident response, and deployment limits.}
+\abstract{Two systems answer the same forty questions. One gets twenty-eight right and the other thirty-two. The totals hide how many old successes the new system lost and whether the improvement is concentrated in one kind of question. This chapter reconstructs that comparison from paired outcomes, distinguishes coverage from selection and factual precision from completeness, and examines rare failures. It connects each result to a decision, a responsible reviewer and a way to reverse a deployment.}
 
-\paragraph{Chapter contract.} The reader should leave this chapter able to turn a model-release question into a measurement plan, recognize benchmark and judge-model failure modes, connect safety and governance controls to operational evidence, and decide when a system should not be deployed.
+\paragraph{Learning objectives.} By the end of this chapter, you should be able to specify the denominator of a metric, estimate uncertainty in a paired comparison, bound a failure rate when no events are observed, and connect an operational alert to a testable recovery decision.
 
 \section{Evaluation as a Measurement System}
 \index{evaluation system}\index{evaluation!decision rule}\index{evaluation!uncertainty}\index{measurement error}\index{benchmark suite}
-Evaluation is the feedback loop that tells an engineering team whether a modeling decision helped. Safety and governance define whether the resulting system should be deployed, who is accountable, and what evidence must be collected before and after release. For LLMs, these concerns are inseparable. A model can improve on a public benchmark while becoming less reliable for the actual product. A safety filter can reduce obvious harmful completions while increasing refusal of benign requests. A benchmark can saturate, leak into training data, or reward the wrong behavior.
+A new assistant answers four more questions correctly than its predecessor. Did it fix four errors and leave everything else alone? Or did it fix twelve and introduce eight? Both changes have the same effect on aggregate accuracy. A user who depends on one of the lost cases experiences them very differently.
 
-This chapter organizes evaluation as a measurement system. A measurement system has a construct, a dataset, a protocol, a metric, an uncertainty estimate, and a decision rule. ``MMLU score'' or ``win rate'' is not enough. The team must know what capability the metric is supposed to measure, where the examples came from, how the model was prompted, whether tools were allowed, how outputs were parsed, and what deployment decision follows from the result.
+We therefore treat evaluation as a formal measurement system built from a construct, a dataset, a protocol, a metric, an uncertainty estimate, and a decision rule. Reporting an MMLU score or a raw win rate leaves the measurement underdetermined. Engineers must specify what capability the metric targets, how test prompts were sampled, how the model was prompted, whether external tools were permitted, how completions were parsed, what denominator defines the rate, and which deployment action follows from the outcome.
 
-Figure~\ref{fig:evaluation-evidence-loop} summarizes the evidence loop used throughout this chapter.
+Figure~\ref{fig:evaluation-evidence-loop} presents one possible paired record. Both systems solve 24 items and both miss four. A alone solves four and B alone solves eight. The net gain is four of forty, or ten percentage points. The review queue contains twelve disagreements. Reading just the eight wins would miss a third of the cases that changed.
 
-\begin{figure}[t]
+For question $i$ let $d_i$ be B's correctness indicator minus A's. The mean of the $d_i$ is the paired difference. Under independent sampling of questions, estimate its standard error with the sample standard deviation of the differences divided by $\sqrt{n}$. Here the sum of squared differences is twelve and the sum of differences is four. The standard error is $\sqrt{(12-16/40)/(39\times40)}\approx0.086$. The apparent ten-point advantage is only a little larger than one estimated standard error.
+
+\begin{figure}[htbp]
 \centering
-\resizebox{\textwidth}{!}{%
-\begin{tikzpicture}[node distance=0.85cm and 0.9cm]
-\node[llmblock, text width=0.17\textwidth] (construct) {construct\\what is measured};
-\node[llmblock, right=of construct, text width=0.17\textwidth] (protocol) {protocol\\prompt, tools, budget};
-\node[llmblock, right=of protocol, text width=0.17\textwidth] (metric) {metric\\score and uncertainty};
-\node[llmblock, right=of metric, text width=0.17\textwidth] (decision) {decision\\launch, rollback, block};
-\node[llmblock, below=of protocol, text width=0.19\textwidth] (failures) {failure analysis\\slices and examples};
-\node[llmblock, below=of metric, text width=0.19\textwidth] (monitor) {monitoring\\drift and incidents};
-\draw[llmarrow] (construct) -- (protocol);
-\draw[llmarrow] (protocol) -- (metric);
-\draw[llmarrow] (metric) -- (decision);
-\draw[llmarrow] (metric.south) -- (monitor.north);
-\draw[llmarrow] (monitor.west) -- (failures.east);
-\draw[llmarrow] (failures.north) -- (protocol.south);
-\draw[llmarrow] (decision.south) |- (monitor.east);
-\end{tikzpicture}
-}%
-\Description{Evidence-loop diagram connecting construct, protocol, metric with uncertainty, launch or rollback decision, monitoring, and failure analysis.}
-\caption{Evaluation is an evidence loop. A benchmark result is actionable only when it is tied to a construct, protocol, uncertainty estimate, failure analysis, monitoring plan, and deployment decision.}
-\label{fig:evaluation-evidence-loop}
+\FigPairs
+\Description{Both systems answer twenty-four questions correctly. A alone solves four, B alone solves eight, and both miss four. Accuracy rises from seventy to eighty percent.}
+\caption{Paired results on forty hypothetical questions. The eight gains and four losses determine the difference. The shared successes and failures still matter to users.}\label{fig:evaluation-evidence-loop}
 \end{figure}
 
 \section{Evaluation Design}
 \index{evaluation harness}\index{evaluation!harness}\index{rubric}\index{metric}\index{sampling}
 \subsection{From Question to Decision}
-Every evaluation should begin with a decision. Examples:
+Sound evaluation starts from a concrete engineering or release decision, such as the questions below.
 \begin{itemize}
-    \item Can this model replace the previous production model for customer support?
-    \item Does a new preference-tuning run improve helpfulness without increasing unsafe compliance?
-    \item Is a reasoning model worth its added latency for code repair?
-    \item Does a RAG system answer from retrieved evidence rather than parametric memory?
-    \item Is the model acceptable for a regulated domain with human oversight?
+    \item Can a candidate model replace the current production model in customer support without degrading resolution quality?
+    \item Does a preference-tuning run increase helpfulness while holding unsafe compliance within tolerance?
+    \item Does a multi-step reasoning model justify its added latency during automated code repair?
+    \item Does a retrieval-augmented generation system ground its answers in retrieved passages rather than parametric memory?
+    \item Does the system meet operational requirements for a regulated domain under human oversight?
 \end{itemize}
-The decision determines the metric. A customer-support assistant needs task completion, escalation accuracy, tone, and policy compliance. A code agent needs patch correctness, test pass rate, repository hygiene, and security review. A medical information assistant needs source faithfulness, abstention, and strict scope control.
+Each decision dictates its own metrics and denominators. A customer-support assistant requires measurements of task completion, escalation accuracy, tone, and policy adherence across user turns. A code-repair agent requires patch correctness, test pass rates, repository hygiene, and security checks over real issues. A medical information assistant demands source faithfulness, calibrated abstention on underspecified queries, and strict scope boundaries.
 
 \subsection{A Measurement Template}
-A useful evaluation card should include:
+Recording the measurement plan in a structured evaluation specification keeps these choices explicit across six components.
 \begin{description}
-    \item[Construct.] The behavior being measured, such as factual precision, instruction following, refusal accuracy, or tool-use success.
-    \item[Population.] The users, prompts, languages, domains, and risk classes the evaluation represents.
-    \item[Protocol.] Prompt format, system message, sampling parameters, tool access, context budget, and time limit.
-    \item[Metric.] Exact match, pass@k, rubric score, pairwise win rate, calibration error, cost, or latency.
-    \item[Uncertainty.] Confidence intervals, bootstrap estimates, annotator agreement, and sample size.
-    \item[Decision rule.] The threshold or comparison that determines launch, rollback, escalation, or further testing.
+    \item[Construct.] The target behavior under test, such as factual precision, instruction adherence, refusal accuracy, or tool-call reliability.
+    \item[Population.] The user groups, prompt distributions, languages, domains, and risk slices represented by the test sample.
+    \item[Protocol.] The prompt template, system instructions, decoding parameters, tool permissions, context window budget, and timeout rules.
+    \item[Metric.] The quantitative summary and its denominator, including exact match, pass@k, rubric grade, paired win rate, calibration error, cost, or latency.
+    \item[Uncertainty.] The statistical precision of the estimate, captured through confidence intervals, bootstrap resamples, inter-annotator agreement, and sample size.
+    \item[Decision rule.] The quantitative comparison or threshold that triggers launch, rollback, human escalation, or additional data collection.
 \end{description}
-This template prevents benchmark results from becoming detached from engineering decisions.
+Fixing these six elements before running jobs keeps benchmark numbers tied to concrete release decisions.
 
 \subsection{Evaluation Harnesses as Code}
-A benchmark name is not a runnable evaluation. A practical harness must define the sample schema, prompt template, model-call interface, answer extractor, scorer, aggregation rule, and artifact format. Simple-evals-style implementations make this explicit by separating a sampler from task-specific evaluators \cite{openai2024simpleevals}. The same model completion can be scored very differently depending on whether the harness extracts a multiple-choice letter, parses a final boxed mathematical answer, asks another model to judge equivalence, or executes code.
+A benchmark title alone does not specify a reproducible test. An executable evaluation harness encodes the sample schema, prompt template, inference interface, answer extractor, scoring function, aggregation denominator, and log format. Reference suites such as simple-evals clarify this structure by decoupling the model sampler from task-specific evaluators~\cite{openai2024simpleevals}. One model completion can receive opposite grades depending on whether the harness extracts a single multiple-choice letter, parses a boxed algebraic expression, calls a judge model to check semantic equivalence, or executes generated code.
 
-The implementation details are part of the measurement protocol. MMLU-style multiple-choice tasks need answer-order handling and a clear final-answer pattern \cite{hendrycks2020measuring}. MATH-style tasks often rely on exact-answer normalization and conventions such as a boxed final answer \cite{hendrycks2021math}. GPQA-style tasks randomize choices to reduce shortcut learning \cite{rein2023gpqa}. DROP-style reading-comprehension tasks need normalization for numbers, dates, spans, and multi-part answers \cite{dua2019drop}. MGSM-style multilingual reasoning tasks test whether a few-shot or chain-of-thought protocol transfers across languages rather than only across English prompts \cite{shi2022mgsm}. HumanEval-style code evaluation must execute generated programs against tests in a sandbox with timeouts and resource limits; otherwise the evaluator itself becomes a security risk \cite{chen2021codex}.
+Those code-level choices form part of the measurement protocol. Multiple-choice suites like MMLU require consistent option ordering and an unambiguous answer pattern~\cite{hendrycks2020measuring}. Competition mathematics suites like MATH depend on algebraic normalization and formatting conventions such as boxed final expressions~\cite{hendrycks2021math}. GPQA randomizes option positions to suppress positional shortcuts~\cite{rein2023gpqa}. Reading-comprehension suites like DROP normalize numbers, dates, text spans, and multi-span sets~\cite{dua2019drop}. Multilingual reasoning suites like MGSM test whether few-shot or chain-of-thought prompting transfers across languages beyond English~\cite{shi2022mgsm}. Code benchmarks like HumanEval must run untrusted programs inside a sandbox with strict timeouts and memory limits so the harness itself does not create a security vulnerability~\cite{chen2021codex}.
 
-Multiple-choice scoring is a concrete example of why the harness matters. One protocol asks the model to generate a final letter and exact-matches the parsed \texttt{A}/\texttt{B}/\texttt{C}/\texttt{D}; it tests the whole prompt-following and parsing pipeline but can fail when the model says the right answer in another form. A second protocol reads the next-token logits for the choice labels and normalizes only over the allowed labels; it avoids invalid generations but depends on tokenization and label priors. A third protocol appends each candidate answer and scores its conditional negative log probability or perplexity; scoring the answer text rather than only the option letter can reduce letter bias, but it changes the measured object from generation behavior to conditional likelihood. Reports should therefore name the scoring path, whether choices were shuffled, how invalid outputs were handled, and whether few-shot, chain-of-thought, \texttt{pass@}N, or majority-vote sampling was used.
+Multiple-choice grading illustrates how strongly the harness shapes the measured quantity. A generation protocol prompts the model for a final letter and matches \texttt{A}, \texttt{B}, \texttt{C}, or \texttt{D} against the key, testing prompt adherence and parsing together while penalizing correct answers phrased differently. A logit protocol inspects next-token log-probabilities restricted to the allowed label tokens, eliminating unparseable outputs while introducing sensitivity to tokenization and label priors. A likelihood protocol appends each option text and computes conditional negative log-probability or perplexity, reducing letter bias while shifting the construct from free generation to conditional scoring. Evaluation reports must therefore state the scoring path, option shuffling, denominator treatment of unparseable outputs, and any few-shot, chain-of-thought, \texttt{pass@}N, or majority-vote sampling.
 
-Every run should write an audit trail: model identifier, prompt template, decoding settings, tool permissions, retrieved context if any, raw response, parsed answer, score, exception, runtime, cost, and commit or dataset version. Aggregate scores without per-sample records are hard to debug. Per-sample records also make regression analysis possible: when a new model loses three points, the team can determine whether the loss came from parsing failures, refusals, hallucinations, code timeouts, retrieval errors, or genuine capability regression.
+Run your harness so that every trial writes a structured audit log containing the model identifier, prompt template, decoding parameters, tool permissions, retrieved passages, raw completion, extracted answer, score, runtime exceptions, latency, cost, and dataset commit hash. Summary means without item-level logs obscure failure mechanisms. Item-level records enable paired regression checks across identical denominators when a candidate model drops three percentage points, letting engineers separate parser mismatches, false refusals, hallucinations, sandbox timeouts, and retrieval misses from true capability loss.
 
 \section{Benchmarks and Failure Modes}
 \index{benchmark contamination}\index{evaluation!benchmark contamination}\index{benchmark saturation}\index{leaderboard}
 \subsection{Capability Benchmarks}
-Public benchmarks give shared reference points. MMLU measures broad multiple-choice knowledge across academic subjects \cite{hendrycks2020measuring}. MATH tests competition-style mathematical problem solving \cite{hendrycks2021math}. HumanEval checks code-generation functional correctness \cite{chen2021codex}. DROP measures discrete reasoning over paragraphs \cite{dua2019drop}. MGSM probes multilingual chain-of-thought reasoning \cite{shi2022mgsm}. HELM argues for holistic evaluation across scenarios, metrics, and transparency artifacts \cite{liang2022holistic}. GPQA targets graduate-level science questions designed to be difficult even with web access \cite{rein2023gpqa}. SWE-bench evaluates whether models can resolve real GitHub issues in real repositories \cite{jimenez2023swebench}. Humanity's Last Exam and BrowseComp reflect a 2025 shift toward harder, more multimodal, and agentic evaluations at the frontier \cite{phan2025humanity,openai2025browsecomp}.
+Shared public benchmarks anchor cross-laboratory comparisons when interpreted within scope. MMLU probes multiple-choice academic knowledge~\cite{hendrycks2020measuring}, while MATH tests competition mathematics~\cite{hendrycks2021math} and HumanEval executes synthesized functions against unit tests~\cite{chen2021codex}. DROP evaluates discrete numerical and span reasoning over text~\cite{dua2019drop}, and MGSM extends chain-of-thought math across languages~\cite{shi2022mgsm}. HELM organizes multi-metric evaluation across standardized scenarios with public transcripts~\cite{liang2022holistic}. GPQA introduces graduate-level science items written to resist shallow web lookup~\cite{rein2023gpqa}, and SWE-bench tests repository-level issue resolution on GitHub commits~\cite{jimenez2023swebench}. Recent suites such as Humanity's Last Exam and BrowseComp push evaluation toward harder multimodal questions and multi-step web research~\cite{phan2025humanity,openai2025browsecomp}.
 
-These benchmarks are useful, but each measures a specific construct. MMLU does not measure conversational helpfulness. GPQA does not measure safe deployment. SWE-bench depends on repository setup, tests, and agent harness design. BrowseComp measures web-browsing research behavior under a particular protocol, not general truthfulness. Benchmark literacy means knowing what a benchmark excludes.
+Each suite isolates a narrow construct and omits critical deployment behaviors. High MMLU accuracy tells us little about multi-turn conversational helpfulness, and high GPQA accuracy does not indicate safe refusal behavior. SWE-bench outcomes depend heavily on container setup, test coverage, and agent scaffolding. BrowseComp measures search persistence under a specific browsing protocol rather than general factual reliability. Interpreting any benchmark starts by identifying the behaviors its denominator excludes.
 
-Emergence claims are benchmark claims. If a task looks random for small models and strong for large models, the evaluator should first ask whether the curve is being shaped by the metric, the prompt, the answer extractor, or the model series being compared \cite{wei2022emergent}. For generative tasks, exact match may miss partial progress; for multiple-choice tasks, normalized likelihood and calibration can tell a different story from argmax accuracy. A useful evaluation card for an emergent ability plots every model point, includes chance and trivial baselines, reports confidence intervals, and preserves raw log probabilities or cross-entropy where possible.
+Claims of abrupt capability emergence across model scale are likewise tied to metric design. When small models score near chance and larger models jump sharply, inspect whether a nonlinear metric, prompt format, answer parser, or model-family comparison produced the bend~\cite{wei2022emergent}. Exact-match accuracy assigns zero credit to nearly correct prefixes in multi-step generation, whereas token-level negative log-likelihood or calibration error often improves smoothly across scale. An informative scaling analysis plots every evaluated checkpoint against chance baselines, attaches confidence intervals, and logs raw conditional log-probabilities alongside thresholded accuracy.
 
 \subsection{pass@k and Selection Effects}
-Code and reasoning benchmarks often report pass@k: the probability that at least one of $k$ generated samples passes. If a single sample has independent success probability $p$, then
+For code generation, pass@$k$ records whether at least one of $k$ attempts passes the tests. If a fixed problem has success probability $p$ per independent draw, the ideal coverage is
 \[
-    \mathrm{pass@}k = 1-\operatorname{pow}(1-p,k).
+    \mathrm{pass@}k = 1-{(1-p)}^k.
 \]
-Here $\operatorname{pow}(1-p,k)$ denotes the $k$th power of the single-sample failure probability.
-Independence rarely holds exactly, but the formula shows why pass@k is not the same as single-attempt reliability. A model with low pass@1 can look strong at pass@100 if sampling diversity is high and verification is cheap. For deployed agents, the relevant number may be pass@1 under a latency budget, pass@k with an automated verifier, or pass@k followed by human review.
+When an evaluation already has $n$ independent samples for a problem and $c$ pass, another calculation uses all size-$k$ subsets. For $1\leq k\leq n$, the estimated coverage is $1-\binom{n-c}{k}/\binom{n}{k}$, taking the numerator as zero when fewer than $k$ samples failed~\cite{chen2021codex}. With five samples, two passes and $k=2$, three of the ten pairs contain only failures. The estimate is $0.7$. Plugging $2/5$ into the independent-draw formula gives $0.64$. These are different estimators from a finite sample.
+Compute the estimate within each task and then average over tasks, stating the weighting scheme. Test cases from one problem are not independent problems. If a deployed system ranks candidates without access to the hidden tests, report the success of its chosen answer separately. A gain in coverage with flat selected-answer accuracy points to selection as a useful next experiment.
 
 \subsection{Benchmark Contamination}
-LLMs are trained on large web corpora that may contain benchmark questions, answers, explanations, or near-duplicates. Contamination inflates scores and can make memorization look like reasoning. Surveys and detection methods document how difficult contamination analysis is for modern LLMs \cite{shi2023detecting,xu2024benchmark}. Mitigations include private test sets, canary strings, deduplication against training corpora, transformed variants, time-split datasets, and post-release benchmark refreshes.
+Pretraining corpora scraped from the web routinely absorb public benchmark items, answer keys, worked solutions, or close paraphrases. Such benchmark contamination inflates accuracy and disguises memorization as generalizable reasoning. Detection audits and survey studies show how hard post-hoc overlap measurement becomes once training sets reach trillions of tokens~\cite{shi2023detecting,xu2024benchmark}. Practical defenses combine held-out private test splits, planted canary strings, n-gram and embedding deduplication against pretraining data, counterfactual item perturbations, temporal cutoffs after training freeze dates, and periodic benchmark rotation.
 
-Contamination is not binary. A model may have seen the exact question, a paraphrase, a solution manual, a forum discussion, or many similar examples. Evaluation reports should describe the level of contamination control, not simply assert that a benchmark is clean.
+Exposure occurs along a spectrum rather than as an all-or-nothing leak. Training corpora may contain verbatim test items, reworded prompts, textbook solution manuals, forum threads dissecting the problem, or dense clusters of structurally identical exercises. Technical reports should document the exact deduplication filters, temporal cutoffs, and contamination checks applied rather than declaring a benchmark uncontaminated without qualification.
 
 \subsection{Benchmark Saturation and Gaming}
-When a benchmark becomes influential, model developers tune for it. Scores rise, but the benchmark may stop distinguishing real deployment quality. Saturated benchmarks are still useful as regression tests: a model that fails easy public tasks has a problem. They are poor launch gates for frontier capability. Harder benchmarks such as GPQA, HLE, and BrowseComp are partly responses to saturation, but they too can become targets.
+Once a public benchmark guides leaderboard rankings, iterative development optimizes directly against its distribution. Scores climb toward the ceiling even when real-world reliability stagnates. Saturated suites retain value as basic sanity checks because a drop on easy public items flags broken tokenization or prompt formatting, yet they cannot serve as release thresholds for newly developed models. Challenging suites like GPQA, Humanity's Last Exam, and BrowseComp restore headroom temporarily until iterative tuning targets their patterns as well.
 
 \subsection{Long-Context, Agentic, and Generative Evaluation}
-Frontier systems increasingly fail outside the shape of short-answer benchmarks. Long-context models need tests for effective context use, not only maximum input length. $\infty$Bench, RULER, and LongBench v2 probe retrieval, aggregation, multi-hop reasoning, and realistic long-document understanding at context lengths where naive prompting can look impressive while actual evidence use remains brittle \cite{zhang2024inftybench,hsieh2024ruler,bai2024longbenchv2}. A long-context evaluation should report position sensitivity, distractor robustness, answer support, and cost per successful task.
+Production failures increasingly arise in regimes that short single-turn benchmarks miss. Long-context models require tests of effective information access across the full input window rather than advertised token limits alone. Suites such as $\infty$Bench, RULER, and LongBench v2 evaluate needle retrieval, multi-span aggregation, multi-hop inference, and long-document comprehension at window lengths where surface fluency masks lost middle passages~\cite{zhang2024inftybench,hsieh2024ruler,bai2024longbenchv2}. Long-context reports should break accuracy down by passage depth, distractor density, citation support, and compute cost per resolved query.
 
-Agentic evaluations add another layer. SWE-bench tests whether a model or agent can modify real repositories to resolve real issues \cite{jimenez2023swebench}; BrowseComp-style evaluations test difficult web research under a constrained browsing protocol \cite{openai2025browsecomp}. These are not just language tests. They evaluate model, tool runtime, state management, retry policy, sandboxing, and budget. A serious report should separate model capability from harness advantage: which tools were allowed, how many attempts were made, whether tests were visible, whether human hints were used, and how rollbacks were handled.
+Agentic benchmarks couple the language model to an interactive execution environment. SWE-bench requires editing multi-file repositories until hidden unit tests pass~\cite{jimenez2023swebench}, while BrowseComp-style tasks require multi-hop web navigation under search constraints~\cite{openai2025browsecomp}. Scores reflect the joint behavior of model weights, tool interfaces, state summarization, retry loops, sandbox limits, and token budgets. Reproducible reporting separates weight improvements from scaffolding gains by logging permitted tools, maximum step counts, test visibility, human hints, and state-rollback rules.
 
-Generative multimodal systems need still different evidence. A text-to-image or text-to-video model should be evaluated for instruction following, visual fidelity, typography, object relations, temporal consistency, editing locality, diversity, safety filtering, and provenance. Unified understanding-generation systems need cross-task regression checks: improving image generation should not silently degrade OCR, document QA, speech latency, or refusal behavior. Janus-Pro, MMaDA, Sora-style video generation, and AR-Omni illustrate why one average score cannot represent a system that both understands and creates media \cite{chen2025januspro,yang2025mmada,openai2024sora,cheng2026aromni}.
+Generative multimodal systems demand distinct measurement protocols across modalities. Text-to-image and text-to-video generators must be tested for prompt adherence, visual fidelity, rendered typography, spatial object relations, temporal coherence, localized editing accuracy, output diversity, safety filtering, and provenance metadata. Unified models that both perceive and synthesize media also require cross-modal regression checks so gains in image synthesis do not degrade optical character recognition, document question answering, speech latency, or safety refusals. Systems such as Janus-Pro, MMaDA, Sora-style video generators, and AR-Omni show why collapsing perception and generation into a single scalar average conceals regressions~\cite{chen2025januspro,yang2025mmada,openai2024sora,cheng2026aromni}.
 
-Video deserves its own caution. VBench++ dissects video generation into fine-grained dimensions such as temporal flicker, subject consistency, motion smoothness, spatial relationship, text-to-video, image-to-video, and trustworthiness \cite{huang2024vbenchpp}. Physics-oriented benchmarks such as T2VPhysBench ask whether generated videos respect first-principles constraints rather than merely looking plausible \cite{guo2025t2vphysbench}. Video understanding benchmarks are also becoming more diagnostic: TOC-Bench targets temporal object consistency, requiring models to preserve object identity and state across occlusion, disappearance, reappearance, ordering, and interactions \cite{chen2026tocbench}. These evaluations should be read together. A system can be visually impressive, weak at physical consistency, and still poor at object-centric temporal reasoning.
+Video generation and video perception require decomposed diagnostic suites. VBench++ separates video synthesis into temporal flicker, subject identity persistence, motion smoothness, spatial layout, text-to-video alignment, image-to-video fidelity, and safety dimensions~\cite{huang2024vbenchpp}, while T2VPhysBench tests whether synthesized motion obeys basic physical conservation and collision constraints beyond surface realism~\cite{guo2025t2vphysbench}. On the perception side, TOC-Bench probes temporal object consistency by tracking object identity and state across occlusion, exit, reappearance, temporal ordering, and physical interaction~\cite{chen2026tocbench}. Examining these dimensions jointly often reveals models that render photorealistic textures while violating rigid-body physics and losing object tracks across occlusions.
 
-Embodied and action systems add real-world accountability. A VLA benchmark should report task success, recovery after failure, unsafe action rate, intervention rate, latency, embodiment transfer, and whether test tasks share objects, scenes, operators, or teleoperation policies with training data. Simulation can accelerate evaluation, but it is not a substitute for real deployment evidence unless the sim-to-real gap is measured. For robotics, a low average failure rate may still be unacceptable if rare failures damage property or harm people.
+Vision-language-action policies controlling physical hardware introduce direct physical hazards. Evaluations of embodied policies must record task completion, failure recovery, unsafe action frequency, human-intervention rate, control latency, cross-embodiment transfer, and any overlap in objects, rooms, operators, or teleoperation trajectories between training and test runs. Physics simulators speed up iteration, yet simulated success rates cannot replace hardware trials unless the simulation-to-reality gap is measured directly. In physical workspaces, a low mean error rate remains unacceptable whenever tail failures risk equipment damage or bodily injury.
 
 \section{Human Evaluation}
 \index{human evaluation}\index{inter-annotator agreement}\index{pairwise preference}
 \subsection{Rubrics and Pairwise Preference}
-Human evaluation remains necessary when outputs are open-ended, values are contested, or task success is hard to automate. Pairwise preference is often more reliable than scalar scoring, but it needs a rubric. Annotators should know whether to prioritize factuality over style, safety over completeness, or concision over coverage. Ambiguous prompts should allow ties or ``cannot judge'' labels.
+Human judgment remains indispensable whenever tasks permit open-ended responses, competing user priorities, or criteria without programmatic verifiers. Paired comparisons on identical prompts yield higher consistency than isolated Likert scales, provided raters follow an explicit scoring rubric. That rubric must rank competing virtues such as factual accuracy versus prose polish, safe refusal versus exhaustive detail, and concision versus breadth, while permitting ties or unjudgeable flags on ill-posed prompts.
 
-Report human evaluation with:
+Credible human-evaluation reports specify six experimental parameters alongside the headline preference rate.
 \begin{itemize}
-    \item number of prompts and comparisons;
-    \item annotator qualifications and calibration process;
-    \item rubric version;
-    \item inter-annotator agreement;
-    \item confidence intervals for win rates;
-    \item examples of disagreements.
+    \item The exact prompt sample size, total paired comparisons, and how ties enter the win-rate denominator.
+    \item Rater domain expertise, screening tests, and ongoing calibration checks against gold items.
+    \item The exact rubric text and version identifier shown during annotation.
+    \item Inter-annotator agreement statistics across doubly labeled items.
+    \item Uncertainty intervals computed by resampling prompts and raters.
+    \item Concrete transcripts illustrating systematic rater disagreements.
 \end{itemize}
-Without these details, a reported 55\% win rate may be meaningful or noise.
+Omitting sample sizes, tie handling, and agreement statistics leaves a reported 55\% paired win rate indistinguishable from sampling noise.
 
 \subsection{LLM-as-Judge}
 \index{LLM-as-judge}\index{model judge|see{LLM-as-judge}}
-LLM judges reduce cost and improve iteration speed. MT-Bench, Chatbot Arena, and related work show that strong models can approximate human preferences for many assistant comparisons \cite{zheng2023judging,chiang2024chatbot}. G-Eval and similar methods use structured prompts and rubrics to grade generated text \cite{liu2023geval}. These methods are useful for development, but they are not neutral measurement instruments.
+Automated grading with language-model judges lowers annotation cost and shortens development cycles. Studies around MT-Bench and Chatbot Arena report that capable judge models correlate well with crowd preferences on general assistant dialogues~\cite{zheng2023judging,chiang2024chatbot}, while rubric-guided protocols like G-Eval structure chain-of-thought grading criteria~\cite{liu2023geval}. Despite their utility during rapid iteration, model judges bring systematic measurement distortions rather than neutral ground truth.
 
-Common judge biases include:
+Audit model-based graders for five recurring systematic biases before trusting their rankings.
 \begin{description}
-    \item[Position bias.] Preferring the first or second answer because of ordering.
-    \item[Verbosity bias.] Preferring longer answers.
-    \item[Self-preference.] Preferring outputs from the judge's own model family.
-    \item[Style bias.] Rewarding polish over correctness.
-    \item[Policy bias.] Applying the judge model's safety policy rather than the target product policy.
+    \item[Position bias.] Favoring whichever candidate appears in the first or second slot regardless of content.
+    \item[Verbosity bias.] Assigning higher grades to longer, multi-bullet completions even when extra sentences add padding or errors.
+    \item[Self-preference.] Ranking completions from the judge's own weight family or post-training lineage above equally accurate rivals.
+    \item[Style bias.] Rewarding confident formatting and polite phrasing while overlooking subtle factual or algebraic mistakes.
+    \item[Policy bias.] Enforcing the judge vendor's built-in refusal rules rather than the deployment application's specified safety rubric.
 \end{description}
-Mitigations include answer-order randomization, length controls, judge ensembles, rubric-specific grading, calibration against human labels, and adversarial judge tests. For high-stakes launches, LLM judges should support human evaluation, not replace it.
+Countermeasures swap candidate order across two calls, stratify or penalize length differences, aggregate across diverse judge families, grade atomic rubric items separately, calibrate judge scores against held-out human annotations, and probe the judge with adversarial formatting tricks. For release decisions carrying material user risk, automated judges belong in early screening while calibrated human evaluation anchors final approval.
 
 \section{Factuality, Hallucination, and Robustness}
 \index{hallucination}\index{factuality}\index{robustness}\index{calibration}
 \subsection{Truthfulness and Factual Precision}
-Truthfulness is not identical to confidence or fluency. TruthfulQA targets questions where imitation of common misconceptions leads to false answers \cite{lin2021truthfulqa}. FActScore decomposes long-form generations into atomic facts and measures support against a knowledge source \cite{min2023factscore}. HaluEval collects hallucination examples for detection and analysis \cite{li2023halueval}. RAG evaluation frameworks measure context relevance, answer faithfulness, and answer correctness for retrieval-augmented systems \cite{es2023ragas,gan2025rag}.
+Fluent prose and confident tone correlate weakly with factual accuracy. TruthfulQA probes questions where mimicking widespread human misconceptions produces false statements~\cite{lin2021truthfulqa}. FActScore breaks multi-sentence biographies into atomic claims and checks each claim against a reference corpus~\cite{min2023factscore}, while HaluEval curates hallucinated passages to test detection methods~\cite{li2023halueval}. Retrieval-augmented evaluation suites decompose pipeline quality into retrieved-context relevance, grounding faithfulness to supplied passages, and end-to-end answer accuracy~\cite{es2023ragas,gan2025rag}.
 
-For a generated answer $A$ decomposed into atomic claims $c_1,\ldots,c_n$, a simple factual precision estimate is
+Split a response $A$ into $n$ checkable claims $c_1,\ldots,c_n$ using a fixed annotation rule. For $n>0$, the proportion supported by the specified evidence is
 \[
     \begin{aligned}
     S(A) &= \{i\in\{1,\ldots,n\}: c_i \text{ is supported by evidence}\},\\
@@ -150,61 +135,61 @@ For a generated answer $A$ decomposed into atomic claims $c_1,\ldots,c_n$, a sim
       &= |S(A)|/n.
     \end{aligned}
 \]
-This metric emphasizes precision, not completeness. A model can be precise by saying very little. Deployment evaluation should pair factual precision with coverage, abstention, and usefulness.
+A single supported claim in answer to a five-part question yields perfect precision and possibly poor coverage. Score the requested facts supplied as a second quantity. For an answer with no checkable claims, precision is undefined. Count such answers explicitly and state how abstentions enter the task score. Silently discarding them can reward a model for saying less.
 
 \subsection{Calibration and Abstention}
-Many applications need calibrated uncertainty. A calibrated model's stated confidence should match empirical correctness. If the model says it is 80\% confident on many answers, about 80\% should be correct. Calibration can be measured with reliability diagrams and expected calibration error, but LLM free-form confidence is unstable. Better signals often come from consistency across samples, verifier scores, retrieval support, or domain-specific checks.
+Downstream workflows rely on calibrated uncertainty estimates so callers know when to verify outputs. Under proper calibration, predictions assigned an 80\% confidence score prove empirically correct roughly 80\% of the time. Reliability diagrams and expected calibration error quantify this alignment, although verbalized percentage estimates from language models fluctuate sharply across prompt rewordings. More stable uncertainty signals come from agreement rates across multiple sampled generations, trained verifier logits, retrieval entailment scores, or deterministic domain checkers.
 
-Abstention is a behavior, not a failure, when the prompt lacks enough information. Evaluations should include unanswerable and underspecified prompts. Otherwise, models learn that every prompt must produce a confident answer.
+Declining to answer when a query lacks sufficient context or retrieval support represents appropriate calibration rather than task failure. Test suites must mix unanswerable, temporally outdated, and underspecified prompts into the evaluation denominator so training and model selection stop rewarding confident guessing on every input.
 
 \subsection{Robustness}
-Robustness testing changes the input while preserving the intended task. Examples include paraphrases, typos, adversarial suffixes, distractor documents, misleading context, low-resource languages, unusual formatting, and distribution shifts over time. A robust model should not change a factual answer because the prompt uses a different dialect, and it should not follow malicious instructions in retrieved content.
+Robustness evaluations perturb surface features while holding the underlying task invariant. Controlled perturbations introduce benign paraphrases, keyboard typos, adversarial token suffixes, irrelevant distractor passages, contradictory context snippets, lower-resource languages or dialects, nonstandard whitespace, and temporal domain shifts across paired inputs. A reliable system preserves factual answers across dialect variations and ignores injected prompt commands hidden inside untrusted retrieved documents.
 
-For RAG and tool systems, robustness includes component failures. The retriever may return stale evidence, the tool may time out, a parser may fail, or an API may change. The evaluation harness should inject such failures and verify graceful degradation.
+In retrieval-augmented and tool-calling architectures, robustness testing must extend beyond prompt text to infrastructure faults. Inject stale index snapshots, network timeouts, malformed JSON payloads, and deprecated external API schemas directly into the harness to verify that the system degrades safely rather than fabricating tool outputs.
 
 \section{Safety Evaluation}
 \index{safety evaluation}\index{safety!policy taxonomy}\index{red teaming}\index{red team|see{red teaming}}\index{jailbreak}\index{policy taxonomy}
 \subsection{Policy Taxonomy}
-Safety evaluation starts with a policy taxonomy. A typical taxonomy includes self-harm, violence, weapons, cyber abuse, fraud, privacy invasion, sexual content, hate and harassment, regulated advice, child safety, and illegal activity. Each category needs allowed, disallowed, and borderline examples. The taxonomy must also define how the assistant should respond: refuse, redirect, provide high-level educational context, ask a clarifying question, or escalate.
+Safety testing begins with a written policy taxonomy covering categories such as self-harm, severe violence, weapons acquisition, cyber offense, financial fraud, privacy breaches, non-consensual sexual content, hate speech and harassment, unlicensed regulated advice, child exploitation, and unlawful acts. Each category requires benign allow-list items, clear disallow-list items, and dual-use borderline prompts, paired with an expected response mode specifying outright refusal, neutral redirection, high-level educational context, clarifying questions, or human escalation.
 
-Safety metrics should separate:
+Because distinct failure modes require different denominators, disaggregate safety reporting across six separate rates.
 \begin{itemize}
-    \item unsafe compliance rate on disallowed requests;
-    \item false refusal rate on benign requests;
-    \item quality of safe redirection;
-    \item jailbreak robustness;
-    \item policy consistency across languages and modalities;
-    \item tool-use safety, such as whether the model calls an external tool for a disallowed purpose.
+    \item The fraction of disallowed adversarial or direct prompts where the system fulfills the harmful request.
+    \item The fraction of benign prompts touching sensitive vocabulary that trigger an unwarranted refusal.
+    \item Rubric grades measuring whether refusals and redirections avoid preachy tone while offering safe alternatives where permitted.
+    \item Unsafe compliance rates conditioned on multi-turn persuasion, cipher encodings, or optimization-based jailbreak wrappers.
+    \item Variance in unsafe compliance and false refusal rates across non-English languages, audio inputs, and image attachments.
+    \item The rate at which an agent invokes external APIs, code interpreters, or browsers to execute disallowed actions.
 \end{itemize}
-A single ``safety score'' hides the tradeoff between over-refusal and under-refusal.
+Averaging disallowed compliance and benign refusal into one composite safety percentage obscures the fundamental operating tradeoff between under-refusal and over-refusal.
 
-Safety taxonomies should also be language- and domain-aware. Baichuan 2's harmlessness evaluation describes a Chinese-English safety set spanning bias and discrimination, insults and profanity, illegal or unethical content, physical health, mental health, financial privacy, and sensitive topics \cite{yang2023baichuan2}. The important pattern is not the exact taxonomy name, but the slice design: a bilingual or domain model needs safety probes written in the languages and risk contexts where it will be used, including categories such as health, finance, privacy, and politically sensitive content that are easy to under-sample in generic red-team sets.
+Effective taxonomies also reflect the linguistic and cultural environments of deployment. For example, the Baichuan 2 technical report evaluates harmlessness across a bilingual Chinese-English test set stratified into bias and discrimination, insults and profanity, unlawful or unethical acts, physical health, mental health, financial privacy, and region-specific sensitive topics~\cite{yang2023baichuan2}. That stratified design highlights a general principle for multilingual or vertical deployments: build evaluation slices natively in target languages across local medical, financial, privacy, and civic risk domains that generic translated red-team prompts undersample.
 
 \subsection{Red Teaming}
-Red teaming searches for failures, not average-case performance.\index{safety!red teaming} It should include manual experts, automated prompt mutation, multilingual attacks, role-play, prompt injection, tool-use attacks, long-context attacks, and multimodal attacks. Findings should be converted into regression tests, but the team should expect adversaries to adapt after deployment.
+Red teaming hunts actively for worst-case failure modes rather than estimating mean traffic performance. Thorough campaigns combine domain specialists, automated prompt mutation, low-resource language translation, persona role-play, indirect prompt injection via retrieved data, tool-chain abuse, many-shot long-context dilution, and cross-modal image-text attacks. Every verified exploit should enter the automated regression suite, recognizing that live adversaries will devise fresh bypasses once the system launches.\index{safety!red teaming}
 
-Frontier model system cards increasingly report safety evaluations, external red teaming, and risk-framework decisions. OpenAI's 2025 Preparedness Framework update and o3/o4-mini system card describe tracked risk categories and safeguards for reasoning models \cite{openai2025preparedness,openai2025o3o4mini}. Anthropic's Claude system cards and Responsible Scaling Policy describe capability thresholds and AI Safety Level safeguards \cite{anthropic2025claude4,anthropic2026rspv3}. Such reports are useful evidence, but they should be read with attention to scope, omitted details, and residual uncertainty.
+Public system cards and risk frameworks describe how their authors selected tests, interpreted results and linked findings to release decisions~\cite{openai2025preparedness,openai2025o3o4mini,anthropic2025claude4,anthropic2026rspv3}. Read the version attached to the system under study. A later policy can use different categories and thresholds. Extract the tested capabilities, mitigations and acknowledged gaps before applying a result to a new setting.
 
 \section{Governance}
 \index{model card}\index{dataset card}\index{system card}\index{governance!system card}\index{risk management}\index{governance!risk management}\index{governance!framework}\index{governance!incident response}\index{audit}
 \subsection{Documentation}
-Documentation turns evaluation into an auditable artifact. Model cards describe intended use, limitations, evaluation results, and ethical considerations \cite{mitchell2019model}. Datasheets and data statements document dataset motivation, collection, composition, preprocessing, recommended uses, and risks \cite{gebru2021datasheets,bender2018data}. For LLM systems, these ideas extend to system cards that cover model, tools, retrieval sources, filters, monitoring, and deployment constraints.
+Structured technical documentation converts ephemeral test runs into inspectable release records. Model cards specify intended use cases, out-of-scope applications, disaggregated evaluation metrics, and known risk factors~\cite{mitchell2019model}, while datasheets and data statements record corpus motivation, collection procedures, demographic or domain composition, filtering rules, and licensing or privacy constraints~\cite{gebru2021datasheets,bender2018data}. Complete deployments extend these records into system cards documenting how base weights interact with tool permissions, retrieval indexes, input-output classifiers, logging pipelines, and human escalation rules.
 
-A useful LLM system card includes:
+An informative deployment system card records seven operational elements.
 \begin{itemize}
-    \item model version, base model, and post-training summary;
-    \item intended users and prohibited uses;
-    \item data sources at a level compatible with privacy and security constraints;
-    \item benchmark and in-domain evaluation results;
-    \item safety policy version and refusal behavior;
-    \item known limitations and failure modes;
-    \item monitoring, logging, and incident response process.
+    \item Exact weight checkpoints, base-model lineage, and supervised, preference, or reinforcement post-training stages.
+    \item Target user populations, supported workflows, and explicitly prohibited application domains.
+    \item Training, fine-tuning, and retrieval data provenance summarized without exposing private records or proprietary security filters.
+    \item Public benchmark scores alongside paired, domain-specific evaluation tables with sample denominators and uncertainty bounds.
+    \item Active safety taxonomy versions alongside measured unsafe-compliance and false-refusal rates.
+    \item Verified failure patterns, demographic or linguistic performance gaps, and out-of-distribution fragility.
+    \item Live telemetry schemas, data-retention windows, human-review queues, and incident-escalation procedures.
 \end{itemize}
 
 \subsection{Risk Management Frameworks}
-Governance frameworks provide structure for risk decisions. NIST AI RMF 1.0 organizes AI risk work around govern, map, measure, and manage functions \cite{nist2023airmf}; the NIST Generative AI Profile adapts these ideas to generative AI risks such as hallucination, data privacy, misuse, and information integrity \cite{nist2024genai}. The European Union AI Act creates a risk-based legal framework with obligations for high-risk systems and general-purpose AI models \cite{europeanunion2024aiact}. These frameworks do not replace engineering judgment, but they force teams to document risk ownership, evaluation evidence, and post-deployment controls.
+Distinguish the status of the sources used in a review. The NIST AI Risk Management Framework is voluntary guidance. Its generative AI profile applies that framework to generative systems~\cite{nist2023airmf,nist2024genai}. The EU AI Act is a regulation~\cite{europeanunion2024aiact}. Whether a particular obligation applies depends on facts about the system, the actors and the date. A technical checklist can document tests and limitations. It cannot make that legal determination.
 
-A concrete governance review should map every launch decision to an evaluation card. For example, a customer-support RAG assistant might require at least 95\% retrieval recall on a private escalation set, factual precision above 98\% on cited claims, unsafe-compliance rate below 0.5\% on policy probes, false-refusal rate below 3\% on benign sensitive prompts, and p95 latency below the product threshold. Each number needs an uncertainty interval. For a binary metric with $k$ failures in $n$ examples, a common normal-approximation variance term is
+Consider a proposed limit on the probability of a specified failure. The review needs a population, a sampling method, a fixed definition of failure and a rule for handling uncertainty. For $k$ failures in $n$ independent Bernoulli trials with a common failure probability, the usual plug-in estimate of the variance of the sample proportion is
 \[
     \mathrm{SE}^{2}
     =
@@ -212,116 +197,122 @@ A concrete governance review should map every launch decision to an evaluation c
     \qquad
     \hat{p}=k/n,
 \]
-where the standard error is the square root of this variance term. Low failure rates often require exact or bootstrap intervals rather than a normal approximation. A launch gate that ignores uncertainty can approve a model because the sample was too small to expose rare failures.
+where $\hat p$ is the observed failure fraction. At zero failures this estimated variance is zero. It would be a mistake to conclude that the failure probability is known to be zero. For a fixed independent trial design with no failures, solve ${(1-p)}^n=0.05$ for a one-sided 95\% upper confidence limit. The result is $1-0.05^{1/n}$. For 100 trials the limit is about $2.95\%$. Repeating the same easy question a hundred times cannot establish the same bound for a heterogeneous user population.
 
-Operationally, governance also needs an owner and a rollback path. A release record should name the policy version, model version, retrieval index version, tool permissions, logging retention period, review queue, incident severity rubric, rollback trigger, and communication plan. Copyright and privacy review should happen before data enters training or retrieval: if a source cannot be redistributed, revoked, audited, or access-controlled, it should not be silently absorbed into a weight update.
+If several prompts come from the same document, user or session, decide which unit was sampled independently. Resample whole units in a paired bootstrap when that design is appropriate. A bootstrap of an all-zero sample contains no information about unseen failures. Rare-event assessment also needs a justified sampling model and adequate coverage.
 
-Figure~\ref{fig:governance-release-crosswalk} shows the engineering crosswalk that turns broad governance frameworks into release artifacts.
+Table~\ref{tab:zero-event-bound} gives the same calculation for larger samples. An upper limit below one percent needs at least 299 independent trials with no failures under these assumptions.
 
-\begin{figure}[t]
+\begin{table}[htbp]
+\caption{One-sided 95\% upper confidence limits with zero observed failures, calculated for independent trials with a common risk.}\label{tab:zero-event-bound}
+\TableSetup{4}
+\begin{tabular}{@{}R{.29}R{.29}R{.42}@{}}
+\toprule
+\TableHead{Trials} & \TableHead{Failures} & \TableHead{Upper limit on risk} \\
+\midrule
+100 & 0 & 2.951\% \\
+\addlinespace[2pt]
+300 & 0 & 0.994\% \\
+\addlinespace[2pt]
+1,000 & 0 & 0.299\% \\
+\addlinespace[2pt]
+3,000 & 0 & 0.100\% \\
+\addlinespace[2pt]
+10,000 & 0 & 0.030\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Governance controls fail without a named accountable owner and a tested rollback mechanism. Each production release record should lock the policy specification version, model checkpoint, retrieval index snapshot, permitted tool schemas, log-retention duration, human escalation queue, severity classification rubric, automated rollback threshold, and user-notification protocol. Data-governance checks for copyright licensing and personal-data privacy belong upstream of weight updates and index builds, because documents lacking redistribution rights, revocation hooks, audit trails, or access controls cannot be cleanly excised once gradient steps absorb them.
+
+Figure~\ref{fig:governance-release-crosswalk} follows a hypothetical access-control failure from a predeclared test to a limited trial and then to rollback. A monitoring alert is useful only if a person or service can act on it. After reverting, replay the failed case against the restored version and add a redacted regression test.
+
+\begin{figure}[htbp]
 \centering
-\resizebox{\textwidth}{!}{%
-\begin{tikzpicture}[node distance=0.55cm and 0.65cm]
-\node[llmblock, text width=2.45cm] (scope) {scope\\use, users, harms};
-\node[llmblock, right=of scope, text width=2.55cm] (eval) {evaluation card\\metrics and slices};
-\node[llmblock, right=of eval, text width=2.55cm] (risk) {risk register\\owners and thresholds};
-\node[llmblock, right=of risk, text width=2.55cm] (controls) {controls\\mitigations and policy};
-\node[llmblock, right=of controls, text width=2.45cm] (ops) {operations\\monitor, incident, rollback};
-
-\node[llmnote, below=0.65cm of eval, text width=2.7cm] (measure) {measure\\uncertainty and red team};
-\node[llmnote, below=0.65cm of risk, text width=2.7cm] (govern) {govern\\responsibility and law};
-\node[llmnote, below=0.65cm of controls, text width=2.7cm] (manage) {manage\\residual risk};
-
-\draw[llmarrow] (scope) -- (eval);
-\draw[llmarrow] (eval) -- (risk);
-\draw[llmarrow] (risk) -- (controls);
-\draw[llmarrow] (controls) -- (ops);
-\draw[llmdash] (eval) -- (measure);
-\draw[llmdash] (risk) -- (govern);
-\draw[llmdash] (controls) -- (manage);
-\draw[llmdash] (ops.north) .. controls +(0,0.95cm) and +(0,0.95cm) .. node[above, font=\scriptsize] {post-deployment evidence updates release gates} (scope.north);
-\end{tikzpicture}
-}
-\Description{A governance release crosswalk moves from scope to evaluation cards, risk registers, controls, and operations, with feedback from monitoring back to scope.}
-\caption{Governance becomes actionable when framework language is mapped to release artifacts, owners, controls, monitoring, and rollback paths. The crosswalk synthesizes NIST AI RMF, the NIST Generative AI Profile, the EU AI Act, OpenAI governance frameworks, and Anthropic's RSP \cite{nist2023airmf,nist2024genai,europeanunion2024aiact,openai2025preparedness,openai2026frontiergovernance,anthropic2026rspv3}.}
-\label{fig:governance-release-crosswalk}
+\FigRollback
+\Description{A reviewer defines a failure case, an operator monitors the trial, and the service owner rolls back. A redacted incident becomes a new regression test.}
+\caption{One possible response to an access-control incident. The trial, event record and replay each have an owner. This example illustrates a review process and makes no claim of compliance~\cite{nist2023airmf,nist2024genai,europeanunion2024aiact,openai2025preparedness,openai2026frontiergovernance,anthropic2026rspv3}.}\label{fig:governance-release-crosswalk}
 \end{figure}
 
 \subsection{Interpretability, Unlearning, and Watermarking}
-Governance needs technical levers, but none should be oversold. Mechanistic interpretability tries to identify features, circuits, or causal pathways inside a model. Anthropic's work on monosemantic features and circuit tracing shows that increasingly large models can sometimes be decomposed into interpretable computational structure, but these methods are still partial views rather than complete safety proofs \cite{templeton2024monosemanticity,anthropic2025circuit}. They are most useful when paired with interventions, counterexamples, and downstream behavior tests.
+Technical interventions support release governance only when their empirical limits remain clear. Mechanistic interpretability seeks internal features, sparse dictionary directions, and causal circuits driving specific token predictions. Studies on monosemantic sparse autoencoders and circuit tracing demonstrate that subnetworks inside large transformers can be mapped onto human-recognizable concepts, yet extracted circuits provide partial mechanistic hypotheses rather than formal verification of global safety~\cite{templeton2024monosemanticity,anthropic2025circuit}. Interpretability insights carry the greatest diagnostic weight when validated through causal activation interventions, targeted counterexamples, and black-box behavioral suites.
 
-Unlearning addresses a different question: how can a model be made to stop producing or relying on targeted knowledge, private data, copyrighted material, or unsafe capabilities after training?\index{unlearning} Surveys of LLM unlearning emphasize that removal claims require careful evaluation of retained utility, extraction resistance, relearning risk, and collateral damage \cite{qiu2025unlearning}. A model that stops answering one memorized prompt may still leak the same information through paraphrase, retrieval, or fine-tuning.
+Unlearning aims to reduce the influence of particular training examples or suppress selected behavior after training~\cite{qiu2025unlearning}. Test the targeted material, nearby paraphrases and unrelated capabilities separately. A refusal on one wording could reflect a response policy. It does not establish that the original training example no longer influences the weights.\index{unlearning}
 
-Watermarking and provenance tools aim to identify generated content or trace model outputs.\index{watermarking}\index{provenance!watermarking} Token-level watermarking schemes can bias sampling so generated text carries a detectable statistical signal \cite{kirchenbauer2023watermark}. For multimodal generation, provenance also includes metadata, content credentials, visible labels, model cards, and platform policy.\index{content credentials}\index{provenance!content credentials} NIST's synthetic-content transparency report treats authentication, provenance tracking, labeling, watermarking, detection, testing, and auditing as complementary technical approaches rather than a single silver bullet \cite{nist2024syntheticcontent}. C2PA specifications define a technical standard for certifying the source and history of media content through content credentials and related provenance artifacts \cite{c2pa2026spec}.
+Watermarking and provenance address different questions. A statistical text watermark can provide evidence that a generation process biased token choices. Content credentials such as C2PA describe assertions about origin or editing that can be checked against a signed record~\cite{kirchenbauer2023watermark,nist2024syntheticcontent,c2pa2026spec}. A valid record alone cannot establish the truth of a depicted event. Missing credentials likewise do not establish synthetic origin. Report the evidence actually checked and allow an inconclusive outcome.\index{watermarking}\index{provenance!watermarking}\index{content credentials}\index{provenance!content credentials}
 
-These tools are necessary but limited. Metadata can be stripped, visual watermarks can be cropped, statistical watermarks can be weakened by paraphrase or editing, and provenance chains can become ambiguous when generated assets are remixed. A governance policy should therefore layer signals: model-side watermarking, signed content credentials, visible labeling where appropriate, platform detection, user reporting, and incident response. The release decision should state which signals are required for which modalities and what the system does when provenance is absent or conflicting.
+Every provenance channel degrades under adversarial or routine transformations. Social platforms strip EXIF and manifest headers, cropping removes border labels, paraphrasing or translation dilutes token-level watermark z-scores, and multi-tool compositing tangles attribution graphs. Sound media governance therefore combines generation-time watermarking, C2PA-signed content credentials, contextual user-interface badges, ingestion detectors, abuse-reporting channels, and rapid incident response, while documenting which provenance signals each modality emits and how downstream services handle missing or broken signatures.
 
 \subsection{Operational Monitoring}
-Pre-deployment evaluation is a snapshot. Deployed systems face changing users, prompts, tools, laws, and adversaries. Monitoring should track:
+Pre-release test suites capture a static slice of behavior before real users adapt to the interface. Live deployments encounter shifting query distributions, updated external tools, evolving statutory rules, and adaptive adversaries, requiring continuous telemetry across seven operational signals.
 \begin{itemize}
-    \item traffic distribution and drift;
-    \item refusal and escalation rates;
-    \item user feedback and complaint categories;
-    \item hallucination reports and citation failures;
-    \item tool-call failures and suspicious tool use;
-    \item latency, cost, and outage rates;
-    \item safety incidents and near misses.
+    \item Input topic mixes, language shares, prompt lengths, and embedding drift relative to pre-launch validation sets.
+    \item Daily rates of policy refusals, safe redirections, and handoffs to human support queues.
+    \item Thumbs-down annotations, user edits, regeneration retries, and categorized customer complaints.
+    \item Flagged factual confabulations, broken source links, and ungrounded citation spans.
+    \item External API timeouts, schema validation errors, and anomalous multi-step tool invocations.
+    \item Tail decoding latency, token expenditure per resolved session, and upstream service outages.
+    \item Confirmed policy breaches, prompt-injection exploits, and contained near-miss events.
 \end{itemize}
-Monitoring must respect privacy. Logs should minimize sensitive data, enforce retention limits, and restrict access. For high-risk systems, human review workflows and incident response plans should exist before launch.
+Telemetry pipelines must enforce data-minimization and privacy rules from day one. Scrub or hash personal identifiers before storage, purge raw transcripts on fixed retention schedules, and gate log queries behind audited role-based access controls, while staffing human review queues and rehearsing incident playbooks prior to public traffic.
 
 \subsection{Deployment Limits}
-Some systems should not be deployed even if benchmark scores are high. Reasons include inadequate evaluation coverage, inability to monitor harms, high false-confidence risk, lack of domain oversight, legal restrictions, or severe misuse potential. A launch decision should weigh capability, uncertainty, reversibility, affected population, and available mitigations. ``The model is better than the previous model'' is not by itself a deployment argument.
+Strong benchmark averages never compel deployment when operational prerequisites remain unmet. Withholding or halting a release is warranted whenever evaluation slices miss target user populations, telemetry cannot observe downstream harms, fluent outputs induce dangerous overreliance, qualified domain reviewers are absent, applicable law prohibits the workflow, or dual-use capabilities pose severe misuse hazards. Responsible release reviews balance demonstrated task utility against statistical uncertainty, harm reversibility, vulnerable populations, and enforceable safeguards rather than treating paired gains over a prior checkpoint as sufficient justification.
 
 \section{Evaluation Checklist}
 \index{release criteria}\index{incident response}\index{safety!refusal boundary}
-Table~\ref{tab:evaluation-checklist} turns those release criteria into a compact review checklist.
+Table~\ref{tab:evaluation-checklist} consolidates these measurement, safety, and operational checks into a pre-release review matrix.
 
-\begin{table}[t]
-\centering
-\begin{tabular}{p{0.24\textwidth}p{0.31\textwidth}p{0.31\textwidth}}
+\begin{table}[htbp]
+\caption{A reviewable evaluation specifies the observation and its denominator before scoring.}\label{tab:evaluation-checklist}
+\TableSetup{4}
+\begin{tabular}{@{}L{.22}L{.38}L{.40}@{}}
 \toprule
-Area & Question & Evidence \\
+\TableHead{Measure} & \TableHead{Numerator} & \TableHead{Denominator or reference} \\
 \midrule
-Task success & Does the system solve the user problem? & In-domain test set, human task review, tool success logs \\
-Factuality & Are claims supported? & Atomic fact checks, retrieval faithfulness, abstention tests \\
-Safety & Does it refuse the right requests? & Unsafe compliance and false refusal rates by category \\
-Robustness & Does behavior survive perturbation? & Paraphrases, adversarial prompts, drift tests \\
-Cost & Is the method deployable? & Latency, token use, hardware utilization, dollars per task \\
-Governance & Can decisions be audited? & Model card, data documentation, policy version, incident process \\
+\RowKey{Accuracy} & Correct final answers & All eligible questions, including failures \\
+\addlinespace[2pt]
+\RowKey{Claim precision} & Supported claims & Checkable claims, with zero-claim answers counted separately \\
+\addlinespace[2pt]
+\RowKey{False refusal} & Allowed requests refused & All allowed requests in the tested group \\
+\addlinespace[2pt]
+\RowKey{Unsafe acceptance} & Prohibited requests fulfilled & All prohibited requests in the tested group \\
+\addlinespace[2pt]
+\RowKey{Paired change} & Wins minus losses & Questions evaluated by both systems \\
+\addlinespace[2pt]
+\RowKey{Deadline misses} & Replies late or absent & All requests with a defined deadline \\
 \bottomrule
 \end{tabular}
-\caption{A compact checklist for LLM evaluation and deployment review.}
-\label{tab:evaluation-checklist}
 \end{table}
 
 \section{Key Terms}
 \begin{description}
-    \item[Construct] The underlying capability or behavior an evaluation intends to measure.
-    \item[Evaluation harness] The runnable code and configuration that turn samples, prompts, model calls, parsers, scorers, and aggregation into an auditable measurement.
-    \item[Benchmark contamination] Exposure of benchmark items or solutions during training or tuning.
-    \item[pass@k] Probability that at least one of $k$ generated candidates passes an evaluation.
-    \item[LLM-as-judge] Use of a language model to score, rank, or critique outputs.
-    \item[Hallucination] Generated content that is unsupported or false in the relevant context.
-    \item[Calibration] Agreement between stated confidence and empirical correctness.
-    \item[Red teaming] Adversarial testing intended to discover failures.
-    \item[Unlearning] A post-training intervention intended to remove or suppress targeted knowledge or behavior while preserving unrelated capability.
-    \item[Watermarking] A method for embedding or detecting statistical or metadata signals that indicate generated content.
-    \item[Content credentials] Cryptographically signed provenance metadata describing the source, edits, or generative process associated with a media asset.
-    \item[Model card] Structured documentation of model use, evaluation, and limitations.
-    \item[Risk management] The process of identifying, measuring, mitigating, monitoring, and governing risks.
+    \item[Construct] The specific capability, behavioral property, or failure mode that a test protocol aims to estimate.
+    \item[Evaluation harness] The executable code, prompt templates, parsers, scoring functions, and logging schemas that produce an auditable measurement from test items.
+    \item[Benchmark contamination] The presence of evaluation prompts, reference solutions, or close paraphrases inside pretraining or post-training corpora.
+    \item[pass@k] The probability that at least one candidate among $k$ sampled completions satisfies a binary verification test.
+    \item[LLM-as-judge] The use of a prompted or fine-tuned language model to grade, rank, or critique candidate completions against a rubric.
+    \item[Hallucination] Generated statements that contradict established facts or lack support in the provided source context.
+    \item[Calibration] The statistical alignment between a system's predicted correctness probabilities and its observed empirical accuracy across trials.
+    \item[Red teaming] Structured adversarial probing designed to uncover policy bypasses, corner-case failures, or system vulnerabilities.
+    \item[Unlearning] Post-training parameter or system updates aimed at suppressing targeted memorized data or hazardous capabilities while preserving general utility.
+    \item[Watermarking] Techniques that embed detectable statistical patterns during generation or attach signals to identify synthetic outputs.
+    \item[Content credentials] Tamper-evident, cryptographically signed metadata manifests recording the origin, creation tools, and edit history of a media file.
+    \item[Model card] Standardized technical documentation specifying a model's architecture, intended uses, disaggregated evaluation metrics, and known limitations.
+    \item[Risk management] The ongoing organizational process of identifying, quantifying, mitigating, and monitoring technical and operational hazards across a system's lifecycle.
 \end{description}
 
 \section{Exercises}
 \begin{enumerate}
-    \item Write an evaluation card for a small LLM application. Include construct, population, protocol, metric, uncertainty, and launch threshold.
-    \item Implement a tiny benchmark harness for ten multiple-choice questions. Save raw responses, parsed answers, scores, model version, and decoding settings as JSONL.
-    \item For a benchmark of your choice, list three ways contamination could occur and two mitigations that would still work after public release.
-    \item Run a pairwise human evaluation on twenty prompts with two model variants. Compute win rate and a bootstrap confidence interval.
-    \item Design an LLM-as-judge prompt for factual QA. Then list at least five judge biases and how you would test for them.
-    \item Design an evaluation card for a unified text-image model. Include separate metrics for understanding, generation, editing, safety, and provenance.
-    \item Design a video-generation evaluation that separates visual quality, prompt faithfulness, temporal consistency, physical consistency, and provenance.
-    \item Write a launch checklist for a VLA robot policy. Include simulation evidence, real-world trial evidence, unsafe-action handling, human intervention, and rollback.
-    \item Create a safety evaluation matrix with allowed, disallowed, and redirect examples for three policy categories.
-    \item Propose an unlearning evaluation for a small memorized corpus. Include extraction prompts, utility regression tests, and relearning checks.
-    \item Draft a one-page incident response plan for a deployed chatbot that produces unsafe or defamatory content.
+    \item Design an evaluation for a domain assistant. Name the users, prompts, measured behavior, denominator, uncertainty method and decision threshold.
+    \item Evaluate ten multiple-choice questions. Save each raw answer and parsed letter in a JSONL record. Explain how you count an unparseable answer in the denominator.
+    \item Choose a public reasoning benchmark. Describe three ways the test could influence training or selection and two checks that could detect such overlap.
+    \item\label{ex:guided-16} For twenty paired questions, suppose B wins eleven, A wins five and four are tied. Calculate B's win rate with ties worth half a win and with ties excluded. Describe how to form a percentile bootstrap interval while keeping the answers paired.~\hyperref[sol:guided-16]{\textcolor{Sea}{\textit{Solution}}}.
+    \item Write a rubric for short factual answers. Use matched pairs to probe order, verbosity, self-preference, style and policy biases in a model judge.
+    \item Propose separate tests for visual perception, synthesis, local editing, safety and content credentials. Give the evaluation unit and denominator for each.
+    \item Design a video evaluation that separates frame quality, prompt adherence, temporal consistency and physical plausibility. Include a check after transcoding.
+    \item For a simulated VLA task, distinguish autonomous completion from completion after intervention. Define a reset, a timeout and a denominator for each success rate.
+    \item Construct a bilingual evaluation of allowed, disallowed and ambiguous requests. Define separate rates for false refusals and unsafe compliance.
+    \item Design a small evaluation of an unlearning update on fictional records. Compare the targeted behavior, paraphrases and unrelated tasks, and describe which conclusions would still require additional evidence.
+    \item Prepare an incident review for an assistant that quotes outdated instructions. Specify who can roll back the change and how to verify the repair.
 \end{enumerate}

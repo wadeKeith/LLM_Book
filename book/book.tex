@@ -11,20 +11,16 @@
 \usepackage[bottom]{footmisc}
 \usepackage{amssymb}
 \usepackage{booktabs}
+\usepackage{needspace}
 \usepackage{tikz}
 \usepackage{url}
 \usepackage{xspace}
 \usepackage{newtxtext}
 \usepackage[varvw]{newtxmath}
 \usepackage[hidelinks,pdfpagelabels,plainpages=false,hypertexnames=false]{hyperref}
-\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric}
-\tikzset{
-  llmblock/.style={draw, rounded corners=2pt, align=center, minimum height=7mm, inner xsep=5pt, inner ysep=4pt, font=\small, fill=black!3},
-  llmwide/.style={draw, rounded corners=2pt, align=center, minimum height=8mm, inner xsep=6pt, inner ysep=4pt, font=\small, fill=black!2},
-  llmnote/.style={draw, rounded corners=2pt, align=left, inner xsep=5pt, inner ysep=4pt, font=\scriptsize, fill=black!1},
-  llmarrow/.style={-Latex, thick},
-  llmdash/.style={-Latex, thick, dashed}
-}
+\usepackage{microtype}
+\input{illustrations}
+\setlength{\emergencystretch}{1.6em}
 \hypersetup{
   pdftitle={Large Language and Generative Foundation Models: Foundations, Systems, Alignment, and Applications},
   pdfauthor={Cheng Yin},
@@ -50,10 +46,13 @@
 
 \begin{document}
 
-\author{Cheng Yin}
-\title{Large Language and Generative Foundation Models}
-\subtitle{Foundations, Systems, Alignment, and Applications}
-\date{June 14, 2026}
+\author{\sffamily\color{Ink}Cheng Yin}
+\title{\bfseries\color{Ink}\fontsize{23}{27}\selectfont
+  Large Language and Generative\\Foundation Models}
+\subtitle{\color{Sea}\fontsize{14.5}{17.5}\selectfont
+  Foundations, Systems, Alignment, and Applications}
+\date{\sffamily\small\color{Slate}Revised manuscript\quad December 25, 2026%
+  \BookMotif}
 \maketitle
 
 \frontmatter
@@ -97,6 +96,9 @@
 \include{glossary}
 \bibliographystyle{spmpsci}
 \bibliography{references}
+\begingroup
+\microtypesetup{expansion=false,protrusion=false}
 \printindex
+\endgroup
 
 \end{document}

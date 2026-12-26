@@ -1,70 +1,50 @@
 \chapter{Reasoning and Test-Time Compute}
 \label{ch:reasoning-test-time-compute}
 
-\abstract{This chapter studies reasoning methods for LLMs as algorithms that allocate computation at inference time. It covers chain-of-thought prompting, self-consistency, decomposition, process supervision, verifiers, tree search, MCTS-style reasoning, reinforcement learning with verifiable rewards, GRPO-style training, DeepSeek-R1-style pipelines, budget forcing, frontier reasoning evaluations, systems costs, and the limits of spending more inference compute.}
+\abstract{Generating four answers can improve the chance that one is correct without improving the answer a user receives. The missing operation is selection. This chapter separates the generation of candidates, the verification of intermediate or final results and the allocation of computation across questions. It derives the coverage of independent samples, examines group-relative learning when rewards tie, and compares longer trajectories with parallel sampling under explicit token and latency budgets.}
 
-\paragraph{Chapter contract.} The reader should leave this chapter able to compare reasoning methods by the computation they spend, the supervision or verifier they rely on, and the failure modes they introduce, then design evaluations that separate final-answer accuracy from faithful and cost-effective reasoning.
+\paragraph{Learning objectives.} By the end of this chapter, you should be able to calculate the coverage of several samples, measure how often a selector identifies a correct answer, compute group-relative advantages, and compare reasoning policies under matched token budgets and time limits.
 
 \section{Reasoning as Budgeted Computation}
 \index{reasoning}\index{test-time compute}\index{test-time compute!budget allocation}\index{chain-of-thought}
-Reasoning is not a single mechanism. In deployed LLM systems, it usually means that the system spends extra computation to improve the chance of a correct answer. The extra computation may appear as a longer generated scratchpad, multiple sampled solutions, a verifier that ranks candidates, a search tree over partial solutions, tool calls, or a policy trained to explore and check its own work.
+Give a system a thousand extra tokens. It might write a longer solution, try four short solutions, run a check on its first attempt, or return early. These options use the same resource in different ways. A longer trajectory can repair an intermediate step. Parallel samples can expose alternative answers. A verifier can help only if its decisions carry information about correctness.
 
-This chapter treats reasoning methods as budgeted algorithms. A method should specify what is being computed, how the budget is allocated, how candidate answers are selected, what failure modes are expected, and how the method will be evaluated. Chain-of-thought prompting \cite{wei2022chain}, self-consistency \cite{wang2022self}, process supervision \cite{lightman2023lets}, tree-of-thought search \cite{yao2023tree}, and 2025 reasoning-RL systems such as DeepSeek-R1 \cite{deepseek2025r1} all fit this view. They differ less in their rhetoric than in their allocation of tokens, samples, supervision, and verification.
+This chapter treats reasoning methods as budgeted algorithms. A method defines the computed content, the budget allocation, the selection criteria for answers, the expected failure modes, and the evaluation metrics. Chain-of-thought prompting~\cite{wei2022chain}, self-consistency~\cite{wang2022self}, process supervision~\cite{lightman2023lets}, tree-of-thought search~\cite{yao2023tree}, and 2025 reasoning-RL systems such as DeepSeek-R1~\cite{deepseek2025r1} fit this view. They differ in their allocation of tokens, samples, supervision, and verification.
 
-The central caution is that longer reasoning text is not the same as faithful reasoning. A visible trace can be useful working memory, a persuasive explanation, a post-hoc rationalization, or a mixture of all three. Evaluation must therefore separate answer correctness, trace usefulness, trace faithfulness, latency, cost, and robustness under distribution shift.
+The primary concern is that extended text does not equal faithful reasoning. A visible trace serves as working memory, a persuasive narrative, a post-hoc rationalization, or a mixture of these roles. Evaluation protocols must therefore distinguish between final answer correctness, trace utility, trace faithfulness, latency, cost, and robustness under distribution shift.
 
-Figure~\ref{fig:reasoning-budget-controller} summarizes this budget-allocation view.
+Figure~\ref{fig:reasoning-budget-controller} gives a baseline. Each independent attempt succeeds with probability one quarter. By the fourth draw the chance of having a correct candidate exceeds two thirds. A user who receives one of the four chosen uniformly at random still has only a one-in-four chance of getting the right answer. The gap is room for a selector to improve, not a gain the system has already earned.
 
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
-\resizebox{0.98\textwidth}{!}{%
-\begin{tikzpicture}[node distance=7mm and 7mm]
-\node[llmblock, text width=2.1cm] (x) {Problem\\$x$};
-\node[llmblock, right=of x, text width=2.1cm] (router) {Difficulty\\router};
-\node[llmblock, above right=of router, text width=2.1cm] (direct) {Direct\\answer};
-\node[llmblock, right=of router, text width=2.1cm] (sample) {Sample /\\CoT};
-\node[llmblock, below right=of router, text width=2.1cm] (tool) {Search or\\tool};
-\node[llmblock, right=of sample, text width=2.1cm] (verify) {Verifier /\\vote};
-\node[llmblock, right=of verify, text width=2.1cm] (answer) {Answer or\\abstain};
-\draw[llmarrow] (x) -- (router);
-\draw[llmarrow] (router) -- (direct);
-\draw[llmarrow] (router) -- (sample);
-\draw[llmarrow] (router) -- (tool);
-\draw[llmarrow] (direct) -| (answer);
-\draw[llmarrow] (sample) -- (verify);
-\draw[llmarrow] (tool) -- (verify);
-\draw[llmarrow] (verify) -- (answer);
-\node[llmnote, below=10mm of tool, text width=0.76\textwidth] {Test-time compute is a budget allocation problem. More tokens, samples, branches, and tools are useful only when the controller and verifier improve correctness faster than they increase cost and risk.};
-\end{tikzpicture}
-}
-\Description{Budget-controller diagram routing a problem to direct answer, sampled chain-of-thought, search or tool use, verifier or vote, and answer or abstain based on difficulty.}
-\caption{Reasoning as adaptive test-time compute. The abstraction covers chain-of-thought, self-consistency, verifier selection, tool use, and routing in recent reasoning systems \cite{deepseek2025r1,snell2024scaling,yang2025testtime}.}
-\label{fig:reasoning-budget-controller}
+\FigPass
+\Description{The probability of at least one success reaches 0.684 at four draws and 0.900 at eight. A random selection succeeds with probability 0.25 throughout.}
+\caption{Independent samples for one question with success probability 0.25 per draw. The upper curve counts any correct answer. Uniform selection returns an answer with unchanged success probability~\cite{deepseek2025r1,snell2024scaling,yang2025testtime}.}\label{fig:reasoning-budget-controller}
 \end{figure}
 
 \section{Prompted Reasoning}
 \index{chain-of-thought prompting}\index{test-time compute!chain-of-thought prompting}\index{self-consistency}\index{least-to-most prompting}
 \subsection{Chain of Thought}
-Chain-of-thought (CoT) prompting asks the model to produce intermediate steps before the final answer. In few-shot CoT, the prompt includes examples of step-by-step solutions. In zero-shot variants, the prompt asks for a reasoning process directly. CoT often helps arithmetic, symbolic, commonsense, and multi-hop tasks because it gives the autoregressive model more intermediate tokens on which to condition.
+Chain-of-thought prompting directs the model to produce intermediate steps before the final answer. In few-shot versions, the prompt contains examples of step-by-step solutions. In zero-shot variants, the prompt requests a reasoning process directly. This approach aids arithmetic, symbolic, and multi-hop tasks because it gives the autoregressive model additional tokens on which to condition.
 
-The original CoT result should be read as a prompting protocol, not as a magic phrase. The exemplars are triples of input, reasoning trace, and final output; the paper manually used a small set of few-shot exemplars, often eight for arithmetic tasks, and compared against standard input-output prompting \cite{wei2022chain}. Gains were strongest on sufficiently large models and on tasks that actually require multiple reasoning steps. Smaller models can generate incoherent traces that hurt accuracy, and easy one-step tasks may see little benefit. A CoT report should therefore include model size, exemplar source, exemplar order or randomization, number of exemplars, decoding temperature, answer-extraction rule, and whether the comparison uses the same number of shots and roughly comparable prompt tokens.
+Treat the initial chain-of-thought results as a prompting protocol rather than a universal mechanism. Exemplars comprise triples of input, reasoning trace, and final output. The foundational study manually used a small set of few-shot exemplars and compared them against standard input-output prompting~\cite{wei2022chain}. Gains appear strongest on large models and on tasks requiring multiple steps. Smaller models often generate incoherent traces that hurt accuracy, and simple one-step tasks see little benefit. A report should document model size, exemplar selection, randomization, the count of exemplars, decoding temperature, answer extraction, and whether the comparison uses consistent shot counts and prompt volume.
 
-The simplest abstraction is:
+The model draws a trace and answer from the policy:
 \[
     z, a \sim \pi_\theta(\cdot \mid x),
 \]
-where $x$ is the problem, $z$ is a generated reasoning trace, and $a$ is the final answer. The trace is useful when it decomposes the task into intermediate states that make the next-token problem easier. It is harmful when it introduces unsupported assumptions, locks the model into an early mistake, or produces a convincing explanation for an incorrect answer.
+In this expression, $x$ is the input, $z$ is the generated trace, and $a$ is the final answer. The trace helps when it decomposes the task into states that simplify next-token prediction. It harms performance when it introduces unsupported assumptions, locks the model into an early error, or produces a convincing explanation for an incorrect result.
 
-CoT has three practical constraints:
+Chain-of-thought involves three practical constraints:
 \begin{itemize}
-    \item It consumes output tokens, increasing latency and cost.
-    \item It may expose sensitive intermediate reasoning that a product should not reveal.
-    \item It can be unfaithful: editing or hiding the trace need not preserve the model's true internal computation \cite{lyu2023faithful}.
+    \item It consumes output tokens, which increases latency and financial cost.
+    \item It may reveal sensitive intermediate reasoning that a product should keep private.
+    \item It can be unfaithful: modifying or hiding the trace does not guarantee a change in the true internal computation~\cite{lyu2023faithful}.
 \end{itemize}
-For user-facing systems, it is often better to ask the model to use private scratch work and return a concise answer with checkable explanation, rather than expose every intermediate token.
+In user-facing systems, it is often superior to ask the model to use private scratch work and return a concise answer with a checkable explanation, rather than exposing every token of intermediate reasoning.
 
 \subsection{Self-Consistency}
-Self-consistency improves over greedy CoT by sampling $K$ reasoning traces and selecting the most common final answer:
+Self-consistency improves upon greedy generation by sampling $K$ reasoning traces and selecting the most common final answer:
 \[
     \begin{aligned}
     \mathcal{C}(a) &= \{k\in\{1,\ldots,K\}: a_k=a\},\\
@@ -73,70 +53,70 @@ Self-consistency improves over greedy CoT by sampling $K$ reasoning traces and s
     \qquad
     z_k,a_k \sim \pi_\theta(\cdot\mid x).
 \]
-The method works when independent samples make different mistakes but the correct answer has higher aggregate probability. It fails when many samples share the same misconception, when final answers are hard to normalize, or when the problem requires a rare insight that the model almost never samples.
+The method succeeds when independent samples produce different mistakes while the correct answer maintains a higher aggregate probability. It fails when samples share common misconceptions, when final answers defy normalization, or when the problem requires a rare insight that the model rarely samples.
 
-Self-consistency is parallelizable. If one sample costs $T$ generated tokens, $K$ samples cost roughly $K T$ tokens but can be run concurrently if serving capacity is available. This makes it attractive for offline evaluation and high-value tasks, but expensive for low-latency products. Recent test-time scaling work reframes this as an allocation problem: spend extra samples, revisions, or search only when the expected improvement justifies the latency and cost \cite{snell2024scaling,muennighoff2025s1}.
+Self-consistency allows parallel execution. If one sample requires $T$ generated tokens, $K$ samples cost roughly $K T$ tokens but run concurrently if capacity permits. This is useful for offline evaluation but expensive for low-latency products. Recent work treats this as an allocation problem: spend samples, revisions, or search only when the expected improvement justifies the latency and cost~\cite{snell2024scaling,muennighoff2025s1}.
 
 \subsection{Decomposition and Programmed Reasoning}
 Reasoning prompts often decompose a problem into subproblems:
 \[
     x \rightarrow (x_1,\ldots,x_m) \rightarrow (a_1,\ldots,a_m) \rightarrow a.
 \]
-The decomposition can be natural language, a table, code, a set of equations, or calls to tools. Program-of-thought approaches ask the model to write executable code for arithmetic or symbolic manipulation, shifting part of the burden from language generation to an interpreter. Tool-using agents extend the same idea by calling search, calculators, theorem provers, databases, or code runners.
+Decomposition occurs through natural language, tables, code, equations, or tool calls. Program-of-thought approaches instruct the model to write executable code for manipulation, shifting the burden from language generation to an interpreter. Tool-using agents extend this by calling search, calculators, theorem provers, databases, or code runners.
 
-Decomposition is valuable only when subproblem boundaries are reliable. If the first step frames the problem incorrectly, later steps may make the wrong plan look rigorous. Systems should therefore include opportunities to revise decompositions, not merely solve them.
+Decomposition helps only when subproblem boundaries remain reliable. If the first step frames the problem incorrectly, later steps may make the faulty plan appear rigorous. Systems should therefore provide opportunities to revise decompositions rather than simply executing them.
 
 \section{Search and Verification}
 \index{verifier}\index{test-time compute!verification}\index{tree search}\index{process reward model}
 \subsection{Sample-and-Rank}
-A verifier $v_\psi(x,z,a)$ scores candidate solutions. The system samples $K$ candidates and returns the answer from the highest-scoring candidate:
+A verifier $v_\psi(x,z,a)$ scores candidate solutions. The system samples $K$ candidates and selects the answer from the highest-scoring candidate:
 \[
     (\hat{z},\hat{a})
     =
     \arg\max_{(z_k,a_k)}
     v_\psi(x,z_k,a_k).
 \]
-The verifier may be a trained reward model, a process reward model, a unit-test runner, a symbolic checker, or another LLM judge. Verifier-based selection is effective when the verifier is more reliable than the generator on the target error modes. It is dangerous when the verifier shares the generator's blind spots or rewards superficial reasoning markers.
+The verifier functions as a reward model, a process reward model, a unit-test runner, a symbolic checker, or an external judge. Verifier-based selection succeeds when the verifier proves more reliable than the generator on target error modes. It fails when the verifier shares the generator's blind spots or rewards superficial reasoning markers.
 
-For code, mathematics, and structured outputs, verifiers can be strong because correctness is partially executable: tests pass, equations simplify, schemas validate, or proofs check. For open-ended analysis, the verifier often becomes another preference model and inherits the limitations from Chapter~\ref{ch:preference-learning-alignment}.
+For code and mathematics, verifiers provide strong signals because correctness remains partially executable: tests pass, equations simplify, schemas validate, and proofs resolve. For open-ended analysis, the verifier becomes a preference model and inherits the limitations discussed in Chapter~\ref{ch:preference-learning-alignment}.
 
 \subsection{Outcome Versus Process Supervision}
-Outcome supervision labels only the final answer. Process supervision labels intermediate steps. In math, a process reward model (PRM) estimates whether each step is locally valid \cite{lightman2023lets}. If a trace has steps $s_1,\ldots,s_n$, a PRM provides scores
+Outcome supervision labels a final answer. Process supervision also supplies judgments about intermediate steps~\cite{lightman2023lets}. Let $s_1,\ldots,s_n$ be the proposed steps and $V_i$ the event that an evaluator judges step $i$ valid under the rubric. Given the question, earlier steps and the proposed step, a process model estimates
 \[
-    p_i = P(s_i \text{ is valid} \mid x,s_{<i},s_i).
+    p_i = P(V_i=1\mid x,s_{\le i}).
 \]
-The trace score can then combine step scores, for example by summing log probabilities:
+A common ranking score adds the log probabilities of the individual judgments,
 \[
     S(z)=\log p_1+\cdots+\log p_n.
 \]
-Process supervision can catch early mistakes that lead to a lucky final answer, and it can guide search by pruning bad partial solutions. Its cost is annotation complexity. Step-level labels require expertise, clear definitions of validity, and careful handling of alternative solution paths.
+Longer traces incur more nonpositive terms. Even ten steps each scoring $0.9$ yield a product of only $0.9^{10}\approx0.349$. This score is a heuristic for ranking. Interpreting the product as a calibrated probability of a correct solution would require further assumptions about the joint judgments and about the link between valid steps and final correctness. Check rankings by trace length and compare them with an independent final-answer test.
 
 \subsection{Tree Search}
-Tree-of-thought methods generalize sampling by expanding partial reasoning states \cite{yao2023tree}. A node is a partial solution $s$. Expansion samples candidate next thoughts. Evaluation scores partial states. Search then chooses which nodes to expand next. Breadth-first search, beam search, depth-first search with backtracking, and Monte Carlo tree search (MCTS) are different policies for allocating the expansion budget.
+Tree-of-thought methods expand partial reasoning states~\cite{yao2023tree}. A node represents a partial solution $s$. Expansion samples candidate next thoughts. Evaluation scores partial states. Search selects which nodes to expand. Breadth-first search, beam search, depth-first search with backtracking, and Monte Carlo tree search serve as different policies for allocating the expansion budget.
 
-The Tree of Thoughts paper makes the interface explicit with four design questions. First, what counts as a thought: a short phrase, an equation line, a paragraph plan, a tool action, or a partial grid fill? Second, how are next thoughts generated: independent samples from a CoT-style prompt, or a proposal prompt that lists distinct candidates in a constrained space? Third, how are states evaluated: a value prompt that scores one state, a vote prompt that compares several states, a programmatic checker, or a learned value model? Fourth, what search algorithm consumes those scores? The paper used shallow BFS for Game of 24 and creative writing, and DFS with backtracking for mini crosswords. These choices are task-specific; copying ``ToT'' without the thought granularity, generator, evaluator, breadth/depth limits, and stopping rule is not a reproducible algorithm.
+The tree-of-thought framework requires four design decisions. First, define a thought as a short phrase, equation line, plan, tool action, or state. Second, determine how to generate next thoughts: via independent samples or a proposal prompt. Third, select how to evaluate states: via a value prompt, voting, programmatic checking, or a learned model. Fourth, choose the search algorithm that consumes these scores. These choices remain task-specific. Applying this method without defining thought granularity, generators, evaluators, and search limits prevents reproducibility.
 
-A generic tree-search loop is:
+A generic tree-search loop operates as follows:
 \begin{enumerate}
-    \item Start with root state $s_0=x$.
-    \item Select a frontier node according to a search policy.
-    \item Expand it by sampling $b$ candidate next steps from the model.
+    \item Initialize with the root state $s_0=x$.
+    \item Select a frontier node according to the search policy.
+    \item Expand the node by sampling $b$ candidate next steps from the model.
     \item Score candidates with a value function, verifier, or heuristic.
     \item Stop when a candidate answer passes the acceptance criterion or the budget is exhausted.
 \end{enumerate}
-The key design choice is not whether the structure is called a tree. It is whether the score used to guide expansion is valid. A weak heuristic can make tree search more expensive than self-consistency without improving correctness.
+The design choice involves determining whether the score used to guide expansion is valid. A weak heuristic makes tree search more expensive than self-consistency without improving accuracy.
 
 \subsection{Search-Guided Training Loops}
-Tree search can also be a data-generation and training loop rather than only an inference wrapper. TS-LLM follows this AlphaZero-like pattern: a policy proposes actions, a learned value function scores partial states, search collects trajectories, and the policy and value model are updated from the searched data \cite{wan2024alphazero}. This is different from asking a frozen model to evaluate its own thoughts. The search controller, value model, and policy become part of the training system.
+Tree search functions as a training loop rather than an inference wrapper. In this pattern, a policy proposes actions, a value function scores partial states, search collects trajectories, and the models update from the searched data~\cite{wan2024alphazero}. This differs from asking a frozen model to evaluate its own thoughts. The search controller and value model become part of the training system.
 
-A practical implementation needs an environment interface: state serialization, legal actions or action sampling, transition logic, terminal checks, and rewards. Some tasks expose final rewards during search, such as RLHF-style preference environments. Other tasks, such as GSM8K-style math, Game24, or proof-like reasoning, may require non-terminal value estimates because the final answer is unavailable until a whole trajectory is completed. Reporting only accuracy hides the important knobs: branch factor, maximum action length, rollout count, value or PRM weight, terminal versus non-terminal reward, and the number of generated tokens consumed by search.
+Implementation requires an environment interface: state serialization, legal actions, transition logic, terminal checks, and rewards. Some tasks provide final rewards, while others, such as mathematical proofs, require non-terminal value estimates because the final answer is unavailable until the trajectory concludes. Reporting only accuracy hides critical variables: branch factor, maximum action length, rollout count, reward weight, and the volume of generated tokens consumed.
 
-The main risk is that searched traces are optimization artifacts. A trajectory may be useful for training even when it is not a faithful human-readable rationale. If the value model or PRM rewards plausibility, formatting, or early lucky branches, search can amplify those errors. Search-guided training should therefore log failed branches, verifier disagreements, reward-parser failures, and cost curves, not only the final selected answer.
+The risk is that searched traces are optimization results rather than faithful rationales. A trajectory may be useful for training even when it is not readable by humans. If the value model rewards plausibility or formatting, search amplifies those errors. Search-guided training should log failed branches, verifier disagreements, reward-parser failures, and cost curves, rather than only the final selected answer.
 
 \section{Reinforcement Learning with Verifiable Rewards}
 \index{RLVR}\index{RLVR!verifiable reward}\index{verifiable reward}\index{math reasoning}\index{code execution}
 \subsection{Verifiable Rewards}
-Reinforcement learning with verifiable rewards (RLVR) trains a policy on tasks where correctness can be checked automatically. Examples include math problems with exact answers, programming tasks with tests, theorem-proving goals with proof checkers, and structured extraction tasks with known labels. The reward can be as simple as
+Reinforcement learning with verifiable rewards uses a task-specific procedure to score a completion. An answer key, an isolated unit-test suite or a symbolic checker can supply the signal. For a binary verifier the reward takes the form
 \[
     R(x,y)
     =
@@ -145,22 +125,33 @@ Reinforcement learning with verifiable rewards (RLVR) trains a policy on tasks w
     0, & \text{otherwise.}
     \end{cases}
 \]
-The attraction is scale: no human preference label is needed for each rollout. The risk is narrowness: the reward covers what can be verified, not necessarily what matters. A code solution can pass visible tests while being brittle; a math answer can be right for the wrong reason; a model can learn formatting tricks that exploit the verifier.
+A pass tells us that the submitted result satisfied the implemented tests. Poor coverage can reward an answer that handles only the examples supplied. Reserve independent tests for evaluation. Inspect false acceptances and false rejections separately, since each changes the distribution the policy learns from.
 
-DeepSeek-R1 showed that large-scale RL on verifiable tasks can elicit strong reasoning behavior, including long traces, self-checking, and backtracking, without starting from human-written reasoning demonstrations in the R1-Zero stage \cite{deepseek2025r1}. Subsequent RLVR studies examine when such rewards incentivize correct reasoning rather than merely correct answers \cite{wen2025rlvr}. The answer depends on task design, verifier strength, exploration, and whether shortcuts are available.
+DeepSeek-R1 demonstrated that large-scale reinforcement learning on verifiable tasks elicits strong reasoning behavior, including long traces and self-checking, without starting from human demonstrations~\cite{deepseek2025r1}. Subsequent studies examine when these rewards incentivize correct reasoning rather than merely correct answers~\cite{wen2025rlvr}. The outcome depends on task design, verifier strength, exploration, and the availability of shortcuts.
 
 \subsection{Group Relative Policy Optimization}
 \index{group relative policy optimization}\index{RLVR!GRPO}
-GRPO-style objectives replace a learned value function with group-relative baselines. For a prompt $x$, sample a group of $G$ responses $y_1,\ldots,y_G$ and compute rewards $r_i$. A normalized group advantage is
+GRPO-style objectives compare several responses sampled for one prompt rather than fitting a separate value model. Let $r_i$ be the reward of response $i$ in a group of size $G$. A commonly used normalized advantage is
 \[
     \hat{A}_i
     =
     \frac{r_i-\mathrm{mean}(r_1,\ldots,r_G)}
          {\mathrm{std}(r_1,\ldots,r_G)+\delta}.
 \]
-The policy update then increases the likelihood of above-average samples and decreases the likelihood of below-average samples, usually with clipping and KL regularization against a reference policy. Removing the value model reduces memory and training complexity, but group sampling increases rollout cost. The method is most natural when rewards are cheap to compute and many samples can be generated per prompt.
+Take the rewards $(1,0,0,0)$. The mean is $1/4$ and the population standard deviation is $\sqrt{3}/4$. Ignoring the small stabilizer $\delta$, the successful response has advantage $\sqrt{3}$ and each other response has advantage $-1/\sqrt{3}$. A sample standard deviation would give different magnitudes. Record the convention used by the trainer.
 
-A simplified clipped objective for a response $y_i=(a_{i,1},\ldots,a_{i,T_i})$ is
+If every reward is zero, the numerator is zero for every response. The same holds when every reward is one. A positive $\delta$ makes the division well defined but provides no preference among these responses. A separate KL term can still move the policy. Log the fraction of all-fail and all-pass groups separately, since they call for different changes to the training distribution.
+
+The four signed bars in Figure~\ref{fig:group-advantages} sum to zero. That is a check on the normalization. It does not imply a zero policy gradient. Each coefficient multiplies the gradient of a different sampled response.
+
+\begin{figure}[htbp]
+\centering
+\FigGroup
+\Description{One positive advantage of the square root of three balances three negative advantages, each minus one over the square root of three.}
+\caption{Group normalization for one success in four attempts. The calculation uses the population standard deviation and omits the small stabilizer for this nonconstant group.}\label{fig:group-advantages}
+\end{figure}
+
+For a response $y_i=(a_{i,1},\ldots,a_{i,T_i})$, one simplified surrogate to maximize is
 \begin{align*}
     u_{i,t}(\theta)
       &= \rho_{i,t}(\theta)\hat{A}_i,\\
@@ -174,82 +165,86 @@ A simplified clipped objective for a response $y_i=(a_{i,1},\ldots,a_{i,T_i})$ i
     \mathcal{J}_{\mathrm{GRPO}}(\theta)
       &= \operatorname{avg}_{1\le i\le G} q_i(\theta)-\beta K_\theta(x).
 \end{align*}
-Here
+The probability ratio compares the current policy with the one that generated the samples,
 \[
     \rho_{i,t}(\theta)
     =
     \frac{\pi_\theta(a_{i,t}|x,a_{i,<t})}
          {\pi_{\theta_{\mathrm{old}}}(a_{i,t}|x,a_{i,<t})}.
 \]
-Real implementations differ in token averaging, KL approximation, reward normalization, and whether the reward is attached only to the final answer or to intermediate verified steps. The important distinction from PPO is that the baseline is computed from the sampled group rather than from a learned critic. This makes memory use simpler, but it also makes optimization sensitive to group diversity: if all samples are equally bad, the relative advantages can still push the model toward the least bad local pattern.
+This version averages over tokens within a response and then over responses, so each response has equal weight before the KL penalty. Pooling all tokens first would give long responses more influence. Implementations also differ in reward scaling, clipping, and how they estimate the KL term. Compare two small batches by hand, one with unequal lengths and one with tied rewards. A change in either result can alter a training curve without changing the underlying model.
 
-GRPO and related methods also change the data distribution seen during training. The model learns from its own sampled attempts, not only from human-written solutions. This is powerful for exploration, but it amplifies verifier errors. If the verifier accepts a flawed shortcut, group-relative optimization can rapidly teach that shortcut.
+These methods alter the data distribution seen during training. The model learns from its own sampled attempts rather than only from human-written solutions. While powerful for exploration, this amplifies verifier errors. If the verifier accepts a flawed shortcut, group-relative optimization reinforces that shortcut.
 
-\subsection{Small-Scale GRPO Reproducibility Contracts}
-Course-scale R1-style repos make GRPO easier to run, but they also expose how many details must be fixed before a result is comparable. A reproducible run should name the base checkpoint, dataset split, prompt template, answer format, reward functions, sampling temperature, maximum completion length, number of generations per prompt, KL or reference-policy setting, LoRA versus full fine-tuning, and whether rollout generation is served by the same process or by a separate inference engine.
+\subsection{Reproducing a Small GRPO Run}
+Open-source implementations make this optimization easier to run, but they also highlight how many details influence comparability. A reproducible run must specify the base checkpoint, dataset split, prompt template, answer format, reward functions, temperature, maximum length, number of generations per prompt, KL settings, parameter-efficient fine-tuning, and whether rollout generation occurs within the same process.
 
-Reward functions are not neutral metrics. A typical math or medical reasoning run may combine exact answer parsing, boxed-answer extraction, format checks for \texttt{think} and \texttt{answer} tags, reasoning-step heuristics, length rewards, cosine-shaped rewards, and repetition penalties. Each component changes what the model is optimized to produce. The training batch also has a systems constraint: the global train batch must divide cleanly by the number of sampled generations, otherwise group-relative normalization is ill defined or implementation-dependent.
+Reward functions are not neutral metrics. Math or medical reasoning runs often combine exact answer parsing, boxed-answer extraction, format checks for \texttt{think} and \texttt{answer} tags, reasoning-step heuristics, length rewards, and repetition penalties. Each component changes the target behavior. The training batch also faces a system constraint: the global batch must divide cleanly by the number of sampled generations for group-relative normalization to remain valid.
 
-The rollout engine is part of the experiment. Some small R1-style runs reserve one GPU for vLLM while the remaining processes train with Accelerate, ZeRO, or PEFT. That arrangement changes both speed and correctness contracts: the trainer must periodically gather or merge the current weights into the inference engine, broadcast generated completions back to the training ranks, pad and mask completions after the first EOS, and gather rewards across processes before computing group-relative advantages. If these steps are skipped or logged only implicitly, the reported gain may depend on stale rollout weights, duplicated samples, or process-local reward normalization rather than on the GRPO objective itself.
+The rollout engine is part of the experiment. Some runs reserve one processor for inference while others train. This arrangement changes both performance and logic: the trainer must periodically merge weights, broadcast completions back to training ranks, mask tokens after the end of sequence, and gather rewards before calculating advantages. If these steps are ignored, reported gains may depend on stale weights, duplicate samples, or local normalization rather than the optimization objective.
 
-The minimum logging contract is therefore accuracy plus format accuracy, reward-component means, sampled completions, response length, token throughput, and evaluation on a held-out benchmark. Without these fields, an apparent R1-like gain may be a reward-parser artifact, a formatting improvement, or a budget increase rather than better reasoning.
+The minimum logging requirement includes accuracy, format success, reward-component means, sampled completions, response length, token throughput, and evaluation on held-out benchmarks. Without these, apparent gains may reflect a reward-parser trick, a formatting change, or a budget increase rather than improved reasoning.
 
 \section{Inference-Time Scaling}
 \index{inference-time scaling}\index{test-time compute!inference-time scaling}\index{best-of-N}\index{compute allocation}
 \subsection{Compute Shapes}
-Test-time compute can be scaled in several shapes:
+Test-time compute scales in several shapes:
 \begin{description}
     \item[Sequential.] Generate a longer trace, revise, reflect, or continue thinking.
     \item[Parallel.] Generate multiple independent attempts and vote or rank them.
-    \item[Tree-structured.] Explore branches and allocate more budget to promising partial states.
+    \item[Tree-structured.] Explore branches and allocate budget to promising partial states.
     \item[Tool-augmented.] Spend compute on retrieval, code execution, search, or external solvers.
 \end{description}
-If a prompt has prefill cost $C_p$, each generated token has decode cost $C_d$, and a strategy generates $K$ samples of average length $L$, a crude serving cost is
+Suppose the prompt is processed once and its state can be shared. Let $C_p$ denote this cost, $C_d$ a representative marginal decode cost, $K$ the number of attempts and $L$ their mean generated length. A first estimate in common cost units is
 \[
     C_{\mathrm{serve}}
     \approx
     C_p + K L C_d + C_{\mathrm{verify}} + C_{\mathrm{tools}}.
 \]
-This equation hides batching, KV-cache memory, parallelism, and hardware utilization, but it makes the product tradeoff explicit. A reasoning strategy that improves accuracy by two points may be unacceptable if it multiplies latency by ten for all requests. Adaptive policies attempt to spend more compute only on hard prompts.
+If the service recomputes the prompt for every attempt, replace the first term by $K C_p$. If the attempts run in parallel, their total work can grow much faster than elapsed time. Report both quantities. The same average token budget can correspond to very different tail latencies when a small fraction of prompts trigger long searches.
 
 \subsection{Budget Forcing}
-Budget forcing controls the amount of reasoning by encouraging the model to continue or stop at chosen points. The s1 work demonstrated that simple test-time scaling and budget forcing can improve a distilled reasoning model on competition math tasks \cite{muennighoff2025s1}. The broader lesson is that inference-time behavior is a controllable interface: max tokens, stop conditions, prompts, verifier thresholds, and sampling parameters all shape the reasoning process.
+Budget forcing controls the amount of reasoning by encouraging the model to continue or stop at specific points. The s1 work demonstrated that simple scaling and budget forcing improve distilled reasoning models on competition math tasks~\cite{muennighoff2025s1}. Inference-time behavior functions as a controllable interface: token limits, stop conditions, prompts, verifier thresholds, and sampling parameters all shape the process.
 
-Budget controls should be evaluated for both accuracy and failure mode. Forcing longer reasoning can help on multi-step math but hurt on perception-grounded multimodal tasks, factual questions where the model lacks knowledge, or tasks where the first correct answer is later revised into an error. More thinking is useful only when the additional computation has access to a corrective signal.
+Evaluate budget controls for both accuracy and failure mode. Forcing longer reasoning aids multi-step math but hinders perception-grounded tasks, factual questions where the model lacks information, or tasks where the first correct answer is later revised into an error. More thinking helps only when the computation has access to a corrective signal.
 
 \subsection{Compute-Optimal Allocation}
-Test-time scaling work shows that the best allocation depends on the model and prompt \cite{snell2024scaling,chen2025reasoning,yang2025testtime}. Easy prompts may need one short answer. Medium prompts may benefit from a few samples. Hard prompts may require search, tools, or a larger model. Impossible prompts should trigger abstention rather than unbounded reasoning.
+The value of the next unit of computation depends on both the model and the problem~\cite{snell2024scaling,chen2025reasoning,yang2025testtime}. An easy prompt may already be solved. On a difficult one, repeated sampling may reproduce exactly the same error. Estimate the marginal gain from additional attempts on held-out questions before deciding when a router should spend more.
 
-A practical router can estimate difficulty and choose among strategies:
+A practical router estimates difficulty and chooses among strategies:
 \[
     \pi_{\mathrm{route}}(x)
     \in
     \{\text{direct},\text{CoT},\text{self-consistency},\text{tool},\text{human}\}.
 \]
-The router itself must be evaluated. If it sends too many prompts to expensive reasoning, cost explodes. If it misses hard prompts, accuracy suffers. If it routes safety-sensitive prompts to long free-form reasoning without strong policy constraints, risk increases.
+The router requires evaluation. If it sends too many prompts to expensive reasoning, cost explodes. If it misses hard prompts, accuracy suffers. If it routes safety-sensitive prompts to free-form reasoning without constraints, risk increases.
 
 \section{Frontier Reasoning Systems}
 \index{reasoning system}\index{test-time compute!frontier systems}\index{tool-augmented reasoning}\index{deliberation}
-Frontier reasoning models released in 2024 and 2025 made test-time compute a first-class product feature. Public system cards for OpenAI reasoning models describe safety evaluations, tool use, and risk assessments for models that reason longer before answering \cite{openai2025o3o4mini}. Open-weight reports such as DeepSeek-R1 and Qwen3 document pipelines that combine supervised data, RL, verifiable rewards, distillation, and inference-time controls \cite{deepseek2025r1,yang2025qwen3}.
+Reasoning models released in 2024 and 2025 made compute a primary product feature. Public documentation for these models describes safety evaluations and risk assessments for processes that reason longer before answering~\cite{openai2025o3o4mini}. Technical reports on open models document pipelines that combine supervised data, reinforcement learning, verifiable rewards, distillation, and inference-time controls~\cite{deepseek2025r1,yang2025qwen3}.
 
-These reports should be read as engineering evidence, not as final scientific explanations. They show that reasoning performance can be improved by post-training and inference-time computation. They do not prove that visible chains are faithful, that reward-trained reasoning generalizes outside verifiable domains, or that benchmark gains imply robust planning in the real world.
+Interpret these reports as engineering documentation rather than final scientific explanations. They show that performance improves through post-training and inference-time computation. They do not prove that visible chains are faithful, that reward-trained reasoning generalizes outside verifiable domains, or that benchmark gains imply robust planning in real-world scenarios.
 
-Table~\ref{tab:reasoning-method-costs} compares major reasoning methods by added computation, fit, and risk.
+Table~\ref{tab:reasoning-method-costs} compares reasoning methods by added computation, fit, and risk.
 
-\begin{table}[t]
-\centering
-\caption{Reasoning methods as compute-allocation policies.}
-\label{tab:reasoning-method-costs}
-\begin{tabular}{p{0.20\textwidth}p{0.25\textwidth}p{0.24\textwidth}p{0.23\textwidth}}
+\begin{table}[htbp]
+\caption{Account separately for work spent on training and on returning one answer.}\label{tab:reasoning-method-costs}
+\TableSetup{4}
+\begin{tabular}{@{}L{.24}L{.34}L{.42}@{}}
 \toprule
-Method & Added computation & Best fit & Main risk \\
+\TableHead{Method} & \TableHead{Additional work} & \TableHead{Comparison to report} \\
 \midrule
-Chain of thought & Extra intermediate tokens & Multi-step symbolic or explanatory tasks & Trace unfaithfulness and leakage of sensitive reasoning \\
-Self-consistency & Parallel samples plus vote or normalization & Tasks with diverse independent solution paths & Correlated errors and high token cost \\
-Program-of-thought & Code generation and execution & Arithmetic, parsing, simulation, and structured checks & Sandbox, dependency, and hidden test failures \\
-Verifier selection & Candidate generation plus scoring & Code, math, schemas, and proof-like domains & Reward hacking or verifier blind spots \\
-Tree search & Branch expansion and partial-state scoring & Planning or combinatorial tasks with useful heuristics & State explosion and misleading heuristic scores \\
-RLVR/GRPO & Rollouts, verifiable rewards, and policy updates & Domains with cheap automatic correctness checks & Shortcut rewards and narrow task coverage \\
+\RowKey{Longer trace} & More serial token steps & Accuracy and latency at several length caps \\
+\addlinespace[2pt]
+\RowKey{Voting} & Multiple draws and answer parsing & Single draw, vote and coverage at equal $k$ \\
+\addlinespace[2pt]
+\RowKey{Program use} & Generation and execution & Execution failures and final task success \\
+\addlinespace[2pt]
+\RowKey{Verifier} & Scoring all proposed answers & Coverage and selected-answer accuracy \\
+\addlinespace[2pt]
+\RowKey{Tree search} & Expansion, scoring and pruning & Nodes visited and total generated tokens \\
+\addlinespace[2pt]
+\RowKey{RLVR or GRPO} & Training rollouts and checks & Frozen-policy results at the same inference budget \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -259,56 +254,56 @@ RLVR/GRPO & Rollouts, verifiable rewards, and policy updates & Domains with chea
 \subsection{Answer Accuracy Is Not Enough}
 A reasoning evaluation should specify:
 \begin{itemize}
-    \item answer metric: exact match, unit tests, proof check, human rubric, or preference;
-    \item trace policy: hidden, visible, summarized, or unavailable;
-    \item compute budget: max tokens, number of samples, tool budget, and wall-clock limit;
-    \item selection method: greedy, majority vote, verifier rank, or human choice;
-    \item contamination controls: held-out questions, transformed variants, and private tests;
-    \item cost metric: tokens, latency, dollars, energy, or hardware occupancy.
+    \item Answer metric: exact match, unit tests, proof check, human rubric, or preference.
+    \item Trace policy: hidden, visible, summarized, or unavailable.
+    \item Compute budget: maximum tokens, number of samples, tool usage, and wall-clock limit.
+    \item Selection method: greedy, majority vote, verifier rank, or human choice.
+    \item Contamination controls: held-out questions, transformed variants, and private tests.
+    \item Cost metric: tokens, latency, monetary cost, energy, or hardware occupancy.
 \end{itemize}
-Reporting only accuracy hides the central tradeoff. A model that solves 5\% more tasks with 20 times more generated tokens may be valuable for theorem proving and unacceptable for customer support.
+Reporting only accuracy hides the primary trade-off. A model that solves 5\% more tasks with 20 times more tokens may be valuable for theorem proving but unacceptable for customer support.
 
 \section{Cost Curves and pass@k}
 \index{cost curve}\index{test-time compute!cost curves}\index{pass-k}\index{sampling budget}
 \label{sec:reasoning-cost-curves-passk}
 
-For independent samples with single-sample success probability $p$, the idealized probability that at least one of $k$ samples succeeds is
+Fix a question and a sampling distribution. Assume each draw is independent and has success probability $p$ under the specified correctness test. The event that every one of $k$ attempts fails has probability ${(1-p)}^k$. Taking its complement gives
 \begin{equation}
-  \mathrm{pass@}k = 1-\operatorname{pow}(1-p,k),
+  \mathrm{pass@}k = 1-{(1-p)}^k,
 \end{equation}
-where $\operatorname{pow}(1-p,k)$ denotes the $k$th power of the single-sample failure probability.
-This formula is optimistic when samples are correlated, when the selector cannot identify the correct solution, or when the verifier is flawed. It is still useful because it exposes diminishing returns: the first few samples may help, but each additional sample adds cost. A reasoning evaluation should therefore report a curve
+This is the probability of covering the question with at least one correct candidate. It assumes an evaluator who can recognize success anywhere in the set. For $p=0.25$ the values for four and eight attempts are approximately $0.684$ and $0.900$. The increase from attempt $k$ to attempt $k+1$ is $p{(1-p)}^k$. A uniform random choice among the candidates still succeeds with probability $p$.
+Distinguish coverage from the accuracy of a particular selection procedure. A selector that must return one of the candidates cannot succeed on a set containing no correct answer. Its accuracy is coverage multiplied by the probability that it selects correctly conditional on coverage. Independently evaluate both quantities. To compare policies with different budgets, plot
 \begin{equation}
   \left\{(C_k, A_k): k\in\mathcal{K}\right\},
 \end{equation}
-where $C_k$ is tokens, latency, or dollars and $A_k$ is accuracy or task success. A single best-score point hides whether the system is compute-efficient.
+where $C_k$ is the stated cost and $A_k$ the success rate of the answer actually returned. Use a second curve for coverage. Estimate success separately by question before averaging over a test set. If half the questions are always solved and half never solved, coverage remains one half for any positive $k$. Substituting the average $p=0.5$ into the independent-draw formula would incorrectly predict improvement.
 
 \subsection{Trace Faithfulness}
-Visible reasoning traces are tempting evaluation artifacts. They let graders inspect steps, train process reward models, and debug failures. But a trace can be optimized for the grader. If the final answer is produced by internal activations and the visible trace is generated for presentation, then step-level natural-language evaluation may overstate reliability. Conversely, hiding all traces makes debugging and accountability harder. Many products therefore expose concise rationales or cited calculations, not raw chain-of-thought.
+Visible reasoning traces are tempting. They allow graders to inspect steps, train process reward models, and debug failures. However, a trace can be optimized for the grader. If the final answer comes from internal activations and the visible trace is generated for presentation, natural-language evaluation may overstate reliability. Hiding traces makes debugging harder. Many products expose concise rationales or cited calculations rather than raw chain-of-thought.
 
 \subsection{Reasoning Boundary Tests}
 Reasoning benchmarks should include boundary cases:
 \begin{itemize}
-    \item problems with insufficient information, where abstention is correct;
-    \item adversarially phrased easy problems, where overthinking causes errors;
-    \item tasks requiring external knowledge not in the prompt;
-    \item tasks with misleading but irrelevant details;
-    \item tasks where a tool result contradicts the model's prior belief;
-    \item safety-sensitive tasks where the correct behavior is refusal or redirection.
+    \item Problems with insufficient information where abstention is correct.
+    \item Adversarially phrased easy problems where overthinking causes errors.
+    \item Tasks requiring external knowledge not provided in the prompt.
+    \item Tasks with misleading but irrelevant details.
+    \item Tasks where a tool result contradicts the model's prior belief.
+    \item Safety-sensitive tasks where the correct behavior is refusal or redirection.
 \end{itemize}
-These cases distinguish useful deliberation from verbose pattern completion.
+These cases distinguish deliberation from verbose pattern completion.
 
 \section{Implementation Notes}
 \index{verifier stack}\index{test-time compute!verifier stack}\index{sampling budget}
-A robust test-time reasoning stack usually contains five layers:
+A robust reasoning system contains five components:
 \begin{enumerate}
     \item A prompt or policy that defines whether scratch work is private, visible, or summarized.
-    \item A budget controller for max tokens, number of samples, branch factor, and tool calls.
+    \item A budget controller for tokens, samples, branch factors, and tool calls.
     \item A verifier or acceptance test where the domain allows it.
     \item A router that escalates hard, risky, or low-confidence requests.
-    \item Telemetry that logs budget, latency, selected strategy, verifier result, and user-visible answer.
+    \item Telemetry that logs budget, latency, strategy, verifier result, and final output.
 \end{enumerate}
-For software engineering tasks, the verifier may be tests and static analysis. For math, it may be exact answer checking or symbolic verification. For factual tasks, retrieval and citation checks are often more valuable than longer unaided reasoning. For safety-sensitive tasks, policy checks should run outside the model's own free-form scratchpad.
+For software engineering, the verifier includes tests and static analysis. For math, it includes answer checking. For factual tasks, retrieval and citation checks are often more valuable than longer reasoning. For safety, policy checks should run outside the model's free-form scratchpad.
 
 \section{Key Terms}
 \begin{description}
@@ -327,11 +322,11 @@ For software engineering tasks, the verifier may be tests and static analysis. F
 
 \section{Exercises}
 \begin{enumerate}
-    \item Run a small math benchmark with greedy answers, CoT, and self-consistency with $K=5$. Report accuracy, average output tokens, and latency.
-    \item Implement answer normalization for self-consistency on arithmetic problems. Measure how many apparent disagreements are only formatting differences.
-    \item Build a sample-and-rank loop using a unit-test verifier for simple programming tasks. Compare best-of-$K$ selection to majority vote.
-    \item Specify a Tree-of-Thought setup for Game of 24 or another small puzzle: define the thought unit, generator prompt, state evaluator, search policy, breadth/depth limits, and token budget.
-    \item Create five problems where longer reasoning helps and five where it hurts. Explain the difference in terms of available corrective signals.
-    \item Derive the group-relative advantage for a batch of four sampled rewards. Show what happens when all rewards are equal.
-    \item Design an evaluation card for a reasoning model that reports accuracy, token budget, verifier type, hidden/visible trace policy, and contamination controls.
+    \item Run a small math benchmark using greedy decoding, chain-of-thought, and self-consistency with $K=5$. Compare the final accuracy, the average number of generated output tokens, and the end-to-end inference latency.
+    \item Implement a normalization function to identify correct answers across self-consistency samples in arithmetic. Measure how many perceived answer disagreements in your dataset result purely from variations in string formatting or spacing.
+    \item Build a sample-and-rank loop using a unit-test verifier for simple programming problems. Compare the performance of best-of-$K$ selection based on test passing to a simple majority vote of outputs.
+    \item Define a tree-of-thought configuration for a small puzzle: specify the thought unit, generator prompt, state evaluation method, search policy, breadth and depth limits, and the maximum token budget for the full process.
+    \item Identify five problems where longer reasoning improves accuracy and five where it decreases performance. Explain these results by discussing whether the model had access to an external or internal corrective signal.
+    \item\label{ex:guided-14} Compute the normalized advantages of rewards $(1,2,2,3)$ using the population standard deviation. Repeat with four equal rewards and a positive stabilizer. Which part of the objective can still supply a gradient?~\hyperref[sol:guided-14]{\textcolor{Sea}{\textit{Solution}}}.
+    \item Design an evaluation card for a reasoning model that reports accuracy, total token budget, verifier type, the policy for handling traces, and the methods used to prevent test set contamination.
 \end{enumerate}
