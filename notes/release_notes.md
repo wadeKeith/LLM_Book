@@ -42,4 +42,20 @@ This edition follows a seven-token example from attention and training through r
 
 The source bundle includes the generated atlas body, the standard-library Python example and the numerical checks. The GitHub source archives contain the complete repository at the release tag.
 
-[Zenodo · All versions](https://doi.org/10.5281/zenodo.20691215) · [OSF project](https://osf.io/m85qj/) · [Rights and reuse](https://github.com/wadeKeith/LLM_Book/blob/v2026.12.26/RIGHTS.md)
+[DOI 10.5281/zenodo.25653387](https://doi.org/10.5281/zenodo.25653387) · [Zenodo · All versions](https://doi.org/10.5281/zenodo.20691215) · [OSF project](https://osf.io/m85qj/) · [Rights and reuse](https://github.com/wadeKeith/LLM_Book/blob/v2026.12.26/RIGHTS.md)
+
+## Citation · 引用
+
+```bibtex
+@book{yin2026large,
+  author    = {Yin, Cheng},
+  title     = {Large Language and Generative Foundation Models:
+               Foundations, Systems, Alignment, and Applications},
+  year      = {2026},
+  publisher = {Zenodo},
+  edition   = {December 2026},
+  note      = {Version v2026.12.26},
+  doi       = {10.5281/zenodo.25653387},
+  url       = {https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.12.26}
+}
+```

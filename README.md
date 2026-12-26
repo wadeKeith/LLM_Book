@@ -62,7 +62,7 @@ For Overleaf, select the English or Chinese root and the matching engine. To com
 
 Cheng Yin (2026). *Large Language and Generative Foundation Models: Foundations, Systems, Alignment, and Applications*. December 26 edition, v2026.12.26. Zenodo.
 
-[Zenodo · All versions](https://doi.org/10.5281/zenodo.20691215) · [BibTeX](https://yincheng429.cn/LLM_Book/#citation) · [CITATION.cff](CITATION.cff) · [Rights and reuse](RIGHTS.md)
+[DOI 10.5281/zenodo.25653387](https://doi.org/10.5281/zenodo.25653387) · [Zenodo · All versions](https://doi.org/10.5281/zenodo.20691215) · [BibTeX](https://yincheng429.cn/LLM_Book/#citation) · [CITATION.cff](CITATION.cff) · [Rights and reuse](RIGHTS.md)
 
 ```bibtex
 @book{yin2026large,
@@ -73,6 +73,7 @@ Cheng Yin (2026). *Large Language and Generative Foundation Models: Foundations,
   publisher = {Zenodo},
   edition   = {December 2026},
   note      = {Version v2026.12.26},
+  doi       = {10.5281/zenodo.25653387},
   url       = {https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.12.26}
 }
 ```

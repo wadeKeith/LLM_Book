@@ -6,6 +6,7 @@ authors:
     given-names: Cheng
 version: "2026.12.26"
 date-released: "2026-12-26"
+doi: "10.5281/zenodo.25653387"
 url: "https://yincheng429.cn/LLM_Book/"
 repository-code: "https://github.com/wadeKeith/LLM_Book"
 abstract: "A bilingual book in 17 chapters covering language models, training systems, adaptation, retrieval, reasoning, multimodal generation, embodied systems and evaluation. A seven-token example connects the mathematics to a runnable Python experiment. The English and Chinese editions share 84 diagrams, with a bilingual visual atlas and 17 additional practice cases in Chinese."
@@ -31,4 +32,5 @@ preferred-citation:
   date-released: "2026-12-26"
   publisher:
     name: Zenodo
+  doi: "10.5281/zenodo.25653387"
   url: "https://github.com/wadeKeith/LLM_Book/releases/tag/v2026.12.26"
