@@ -116,6 +116,13 @@ def citation_result() -> CheckResult:
     )
 
 
+def is_history_marker(path: str, text: str) -> bool:
+    # Chapter 14 describes a model's scratch space. Check the rest of that line too.
+    if path in {"book/book_zh.tex", "notes/bilingual_alignment_manifest.md"}:
+        text = text.replace("让模型在内部草稿区完成推演", "")
+    return bool(re.search(PUBLIC_HISTORY_PATTERN.replace("[[:space:]]", r"\s"), text, re.I))
+
+
 def public_history_result() -> CheckResult:
     code, stdout, stderr = run(["git", "rev-list", "--all"])
     if code != 0:
@@ -140,7 +147,10 @@ def public_history_result() -> CheckResult:
             ]
         )
         if grep_code == 0:
-            hits.extend(grep_stdout.splitlines()[:20])
+            for line in grep_stdout.splitlines():
+                commit, path, number, text = line.split(":", 3)
+                if is_history_marker(path, text):
+                    hits.append(f"{commit[:12]}:{path}:{number}")
         elif grep_code not in (1,):
             return result(
                 "public git history scan",
