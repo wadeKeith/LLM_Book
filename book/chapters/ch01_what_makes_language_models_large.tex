@@ -56,7 +56,7 @@ A remaining threat is that the model has already seen the revised answer in trai
 
 \begin{figure}[htbp]
 \centering
-\FigLifecycle
+\FigLifecycle{}
 \Description{A two by two design varies access to a manual and the number of samples while holding the question, training data, tokenizer and weights fixed.}
 \caption{Two changes to one assistant. Compare across a row to change the sampling budget, or down a column to change access to the manual. The diagonal comparison confounds both effects.}\label{fig:llm-lifecycle-stack}
 \end{figure}
@@ -73,6 +73,15 @@ In a Transformer, the input at each position supplies a query. Comparing that qu
 
 To see what changes at generation time, write a short sequence twice, displacing the lower copy one place to the left. The upper row supplies input IDs. The lower row supplies the next token to predict at each position. Each input ID selects an embedding. The decoder transforms the embeddings and projects each resulting vector onto the vocabulary. These scores, called logits, define a distribution after normalization. During training we know the lower row. During generation we choose a token from the final distribution, append it to the input, and repeat.
 
+A model can choose the most likely next token and still miss the most likely continuation. In Figure~\ref{fig:prefix-tree}, A has probability $0.60$, and each next token after A has conditional probability $0.50$. Each complete path through A therefore has probability $0.60\times0.50=0.30$. The lower branch starts at $0.40$ and then concentrates on C. Multiplying along that path gives $0.36$, the largest joint probability.
+
+\begin{figure}[htbp]
+\centering
+\FigPrefixTree{}
+\Description{The branch through A splits evenly. The branch through B favors C by nine to one. The product for B followed by C is the largest of the four leaves.}
+\caption{A two-step example with four possible endings. Numbers on edges are conditional probabilities. Bars at the leaves encode their products.}\label{fig:prefix-tree}
+\end{figure}
+
 \section{Scaling Changed the Research Program}
 \index{scaling law}\index{compute scaling}\index{Chinchilla}
 \label{sec:scaling-changed-program}
@@ -85,7 +94,7 @@ Follow one horizontal position across the two panels of Figure~\ref{fig:loss-thr
 
 \begin{figure}[htbp]
 \centering
-\FigThreshold
+\FigThreshold{}
 \Description{The loss decreases smoothly as the probability increases. The greedy score jumps from zero to one at probability one half.}
 \caption{A binary question scored two ways. The left panel shows negative log probability. The right awards one point to a greedy correct choice, breaking a tie in favor of the correct answer.}\label{fig:loss-threshold}
 \end{figure}
@@ -93,6 +102,15 @@ Follow one horizontal position across the two panels of Figure~\ref{fig:loss-thr
 Public technical reports illustrate how engineering teams coordinate these scaling dimensions, though published summaries remain distinct from independently replicated experiments. The first LLaMA report showed that smaller parameter counts achieve strong performance when trained well past prior compute-optimal token ratios on curated mixtures~\cite{touvron2023llama}. Llama 2 documented pretraining alongside iterative supervised fine-tuning, human preference collection, and red-teaming~\cite{touvron2023llama2}. Llama 3 scaled token budgets further while extending context windows, multilingual data, code generation, and post-training pipelines~\cite{dubey2024llama3}. Reports on DeepSeek-V3 and Kimi K2 describe open-weight MoE architectures paired with compressed attention caches and multi-stage post-training for coding and tool use, offering claims that readers should interpret within each report's evaluation setup~\cite{deepseek2024v3,kimi2025k2}.
 
 A better validation loss cannot rescue a test made unreliable by repeated tuning against its answers~\cite{shi2023detecting,xu2024benchmark}. Nor does fitting a longer document into memory establish that a model can use a sentence buried in its middle. Move the same sentence from the beginning to the middle and then to the end, matching the surrounding text and total length. A drop confined to the middle points to a problem that a single context-length figure conceals.
+
+Which combinations of model size and training data cost the same amount of computation? Figure~\ref{fig:equal-compute} uses the dense-model estimate $C\approx6ND$ developed in Chapter 6. Each point spends approximately the same number of operations. To identify the best allocation, train several such points and measure held-out loss under one tokenizer and data selection rule.
+
+\begin{figure}[htbp]
+\centering
+\FigComputeFrontier{}
+\Description{The curve descends from one billion parameters with eighty billion tokens to eight billion parameters with ten billion tokens. All four marked configurations have the same product.}
+\caption{A constant-compute curve for a dense decoder. The curve constrains the feasible runs. It contains no measured loss values.}\label{fig:equal-compute}
+\end{figure}
 
 \section{From Base Models to Assistants}
 \index{post-training}\index{instruction tuning}\index{chat model}
@@ -113,6 +131,28 @@ An assistant can spend more computation on a question by writing intermediate st
 A verifier can participate twice. During training, feedback from a test or an answer key can change the policy through reinforcement learning with verifiable rewards~\cite{deepseek2025r1,wen2025rlvr}. At inference, a verifier can rank answers produced by fixed weights~\cite{chen2025reasoning,snell2024scaling,yang2025testtime}. To distinguish these effects, evaluate both policies with the same sampling budget, then repeat with the verifier disabled.
 
 Suppose that one of four candidates quotes the right page limit. A test that awards credit whenever any candidate succeeds records a success. A user receives just one answer. Without a rule for choosing among the four, the test has left out the last step of the task. Chapter~\ref{ch:reasoning-test-time-compute} quantifies that gap.
+
+A miniature evaluation in Table~\ref{tab:candidate-accounting} assigns one point for any correct candidate and a separate point for returning a correct answer. On question B, the additional samples reveal a solution that the selector misses. On C, no selector restricted to these samples can succeed. The distinction will recur in Chapter 14.
+
+\begin{table}[htbp]
+\caption{Four hypothetical questions with four candidates each. The last two columns score each outcome separately, with 1 for success.}\label{tab:candidate-accounting}
+\TableSetup{6}
+\begin{tabular}{@{}L{.28}R{.23}R{.24}R{.25}@{}}
+\toprule
+\TableHead{Question} & \TableHead{Correct draws} & \TableHead{Covered} & \TableHead{Selected correctly} \\
+\midrule
+\RowKey{A} & 1 & 1 & 1 \\
+\addlinespace[2pt]
+\RowKey{B} & 1 & 1 & 0 \\
+\addlinespace[2pt]
+\RowKey{C} & 0 & 0 & 0 \\
+\addlinespace[2pt]
+\RowKey{D} & 3 & 1 & 1 \\
+\addlinespace[2pt]
+\RowKey{Mean} & 1.25 & 0.75 & 0.50 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{A Roadmap for the Book}
 \index{curriculum}\index{systems view}

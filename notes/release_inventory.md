@@ -1,6 +1,6 @@
 # Release Inventory
 
-Date: 2026-05-25
+Date: 2026-12-26
 
 ## Purpose
 
@@ -13,8 +13,8 @@ This inventory records the file classes intentionally present in the release wor
 | Release instructions and repository controls | `.gitignore`, `.nojekyll`, `CITATION.cff`, `Makefile`, `README.md`, `RIGHTS.md` | Local build, audit, cleanup, Pages routing, citation metadata, reuse boundary, and release instructions |
 | Publication website assets | `index.html`, `robots.txt`, `sitemap.xml`, `assets/site.css`, `assets/*.png` | Static landing page, search indexing files and cover previews |
 | Springer template package | `SNmono.cls`, `book/SNmono.cls`, `book/*.bst`, `book/svind*.ist`, `history.txt`, `readme.txt`, `instructions.pdf` | Publisher-supplied class, bibliography/index styles, and template documentation |
-| English and Chinese manuscript sources | `book/*.tex`, `book/chapters/ch*.tex`, `book/references.bib` | Editable manuscripts, shared TikZ drawings in `book/illustrations.tex`, front/back matter, chapters and bibliography |
-| Rendered release PDFs | `book/book.pdf`, `book/book_zh.pdf` | Current English controlling draft and Chinese readable edition |
+| English and Chinese manuscript sources | `book/*.tex`, `book/chapters/ch*.tex`, `book/references.bib` | Editable manuscripts, the atlas layout and titles in `book/atlas.tex`, shared TikZ drawings in `book/illustrations.tex`, front/back matter, chapters and bibliography |
+| Rendered release PDFs | `book/book.pdf`, `book/book_zh.pdf` | Current English controlling draft, Chinese readable edition and bilingual atlas in `book/atlas.pdf` |
 | Publication audit notes | `notes/*.md` | Human-readable audit trail, acceptance criteria, provenance, style, visual QA, release inventory, and publication handoff |
 | Release audit scripts | `scripts/*.py` | Repeatable source, PDF, metadata, provenance, documentation, build-locking, and cleanup gates |
 
@@ -22,7 +22,7 @@ This inventory records the file classes intentionally present in the release wor
 
 No external figures, screenshots, datasets, model weights, model outputs, or code listings are intentionally present in the release workspace. Future additions in those classes require a separate license, privacy, and provenance review before publication.
 
-Ignored LaTeX side files, Python caches, SNmono `DescriptionTexts.txt`, and desktop artifacts are cleanup outputs rather than release files. `make clean-check` verifies they are absent after cleanup, while `make release-inventory-check` ignores normal build side files and fails on unexpected non-build files.
+Ignored LaTeX side files, the generated `book/atlas-pages.tex` body, Python caches, SNmono `DescriptionTexts.txt`, and desktop artifacts are cleanup outputs rather than release files. `make clean-check` verifies they are absent after cleanup, while `make release-inventory-check` ignores normal build side files and fails on unexpected non-build files.
 
 ## Repeatable Command
 

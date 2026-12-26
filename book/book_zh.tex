@@ -45,19 +45,19 @@
 \newcommand{\rlhf}{RLHF}
 \newcommand{\rag}{RAG}
 
-\title{\heiti\color{Ink}\fontsize{29}{37}\selectfont 大语言模型与生成式基础模型\\[8pt]
-  {\color{Sea}\fontsize{17}{22}\selectfont 基础、系统、对齐与应用}}
-\author{\heiti\large\color{Ink}尹诚}
-\date{\sffamily\small\color{Slate}修订稿\quad 2026 年 12 月 25 日%
-  \BookMotif}
-
 \begin{document}
 
-\maketitle
+\BookCover{CoverTeal}{尹诚\quad Cheng Yin}{简体中文版}
+  {\heiti\fontsize{54}{70}\selectfont 大语言模型\\与生成式基础模型}
+  {\heiti\fontsize{22}{27}\selectfont 基础、系统、对齐与应用}
+  {修订稿\quad 2026 年 12 月 26 日}{全书 17 章}
+\clearpage
 \thispagestyle{empty}
 \vspace*{\fill}
 \noindent{\heiti\large\color{Ink}读图与复算}\par\smallskip
-\noindent 全书每章有两张原理图。带数字的图表在图注、表注或邻近正文中说明假设。先按给定条件算一次，再改变其中一个条件，观察哪些结论仍然成立。
+\noindent 全书有 78 幅图、63 张表。每幅图先看比较的对象，再沿连线、坐标或时间轴追踪变化。带数字的图表在图注、表注或邻近正文中说明假设。先按给定条件算一次，再改变其中一个条件，观察哪些结论仍然成立。
+
+\noindent 读第 3 章时，先遮住注意力图的右半边，预测去掉一个位置后其余权重如何变化。读第 15 章时，把两段视频的最后一帧单独拿出来，想一想机器人还缺哪条线索。
 
 \noindent 章末练习中标有\textcolor{Sea}{解答}的题目可直接跳至附录。点击附录中的题号可返回原题。每章的实践部分另含一张实验对照表，便于在复现时记录结果。
 
@@ -154,7 +154,7 @@
 
 \begin{figure}[htbp]
 \centering
-\FigLifecycle
+\FigLifecycle{}
 \caption{同一助手的四种配置。横向只改变采样次数，纵向只改变能否查阅手册。直接比较对角的两组会混淆两个因素。}\label{fig:zh-llm-lifecycle-stack}
 \end{figure}
 
@@ -169,6 +169,14 @@
 
 为了看清生成阶段发生的变化，把一个短序列写两遍，将下面那行向左错开一位。上一行提供输入编号。下一行提供每个位置需要预测的下一个词元。每个输入编号选出一个嵌入。解码器对嵌入做变换，并将所得向量逐一投影到词表上。这些称为 logits 的打分在归一化后定义了概率分布。训练时我们知道下一行。生成时我们从末尾位置的分布中选出一个词元，追加到输入后面，然后重复这一过程。
 
+每一步都选概率最大的词元，仍可能错过整条序列中概率最高的一条。图~\ref{fig:zh-prefix-tree}里 A 的概率为 $0.60$，后面两个词元的条件概率各为 $0.50$，所以两条路径的联合概率各为 $0.60\times0.50=0.30$。下方分支起初只有 $0.40$，后续却集中在 C 上。沿这条路径相乘得到 $0.36$，是四个联合概率中的最大值。
+
+\begin{figure}[htbp]
+\centering
+\FigPrefixTree{}
+\caption{两步生成共有四种结尾。边上的数字是条件概率，末端条带长度对应沿路径相乘得到的联合概率。}\label{fig:zh-prefix-tree}
+\end{figure}
+
 \section{如何分配训练预算}
 \label{sec:zh-scaling-changed-program}
 
@@ -180,13 +188,21 @@
 
 \begin{figure}[htbp]
 \centering
-\FigThreshold
+\FigThreshold{}
 \caption{二选一问题的两种评分。左图记录负对数概率，右图在贪心选择正确时记一分。本例同分时选择正确答案。}\label{fig:zh-loss-threshold}
 \end{figure}
 
 公开技术报告展示了工程团队如何协同这些扩展维度，不过公开发表的摘要仍然不同于独立复现的实验。首份 LLaMA 报告表明，在精选混合数据上训练到远超以往计算最优词元配比时，较小的参数量也能取得强劲表现~\cite{touvron2023llama}。Llama 2 记录了预训练以及迭代式监督微调、人类偏好收集和红队测试~\cite{touvron2023llama2}。Llama 3 进一步扩大了词元预算，同时扩展了上下文窗口、多语言数据、代码生成和后训练流程~\cite{dubey2024llama3}。关于 DeepSeek-V3 和 Kimi K2 的报告描述了开放权重的 MoE 架构，配合压缩注意力缓存以及面向编程与工具使用的多阶段后训练，读者应当在各报告自身的评测设置下解读其中的结论~\cite{deepseek2024v3,kimi2025k2}。
 
 如果反复针对测试题的答案调优导致测试失真，再好的验证损失也挽救不了它~\cite{shi2023detecting,xu2024benchmark}。能把更长的文档装进内存，同样不能证明模型会使用埋在文档中间的一句话。保持周围文本和总长度一致，把同一句话从开头移到中间，再移到末尾。如果性能下降仅限于中间位置，就暴露出单一上下文长度指标所掩盖的问题。
+
+同一份算力预算能安排哪些实验？图~\ref{fig:zh-equal-compute}采用第 6 章的稠密模型估算式 $C\approx6ND$。曲线上每一点的估计运算量相同。要选择更合适的配置，还须固定分词器与数据筛选规则，在几个点上实际训练并比较留出集损失。
+
+\begin{figure}[htbp]
+\centering
+\FigComputeFrontier{}
+\caption{稠密解码器的等计算量曲线。曲线只能说明哪些配置满足预算，图中未使用实测损失。}\label{fig:zh-equal-compute}
+\end{figure}
 
 \section{从基础模型到助手}
 \label{sec:zh-base-to-assistants}
@@ -205,6 +221,28 @@
 验证器可以在两个阶段介入。训练期间，测试或标准答案给出的反馈能通过可验证奖励强化学习改变策略~\cite{deepseek2025r1,wen2025rlvr}。推理阶段，验证器能对固定权重生成的答案排序~\cite{chen2025reasoning,snell2024scaling,yang2025testtime}。要想区分这两种作用，需要在相同的采样预算下评估两个策略，再关闭验证器重测一遍。
 
 假设四个候选里有一个引用了正确的页数上限。只要任一候选答对就给分的测试会将其记为成功。但用户只收到一个答案。要是缺少四选一的规则，测试就漏掉了任务的最后一步。第~\ref{ch:zh-reasoning-test-time-compute}~章会量化这一差距。
+
+表~\ref{tab:zh-candidate-accounting}对同一批问题记两次分，一次看候选里是否有正确回答，一次看最终是否选对。问题 B 的候选中已有正解，但选择器漏掉了。问题 C 的候选中没有正解，任何只能从中挑选的选择器都无能为力。第 14 章将进一步讨论这一区别。
+
+\begin{table}[htbp]
+\caption{四道假设题各生成四个候选。覆盖与选中两列分别记分，1 表示对应条件成立。}\label{tab:zh-candidate-accounting}
+\TableSetup{6}
+\begin{tabular}{@{}L{.28}R{.23}R{.24}R{.25}@{}}
+\toprule
+\TableHead{问题} & \TableHead{正确候选数} & \TableHead{覆盖} & \TableHead{选中正解} \\
+\midrule
+\RowKey{A} & 1 & 1 & 1 \\
+\addlinespace[2pt]
+\RowKey{B} & 1 & 1 & 0 \\
+\addlinespace[2pt]
+\RowKey{C} & 0 & 0 & 0 \\
+\addlinespace[2pt]
+\RowKey{D} & 3 & 1 & 1 \\
+\addlinespace[2pt]
+\RowKey{均值} & 1.25 & 0.75 & 0.50 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{如何阅读本书}
 \label{sec:zh-roadmap}
@@ -338,7 +376,7 @@
 
 \begin{figure}[htbp]
 \centering
-\FigPacking
+\FigPacking{}
 \caption{两篇文档共用一行。深色格表示可见的键。模型要预测文档结束符，但不必从结束符预测下一篇的开头。}\label{fig:zh-data-pipeline-manifest}
 \end{figure}
 
@@ -353,7 +391,7 @@
 
 \begin{figure}[htbp]
 \centering
-\FigMerges
+\FigMerges{}
 \caption{六个单词实例上的两次 BPE 合并。下方总数已按每行词频加权，不计空格和结束标记。}\label{fig:zh-bpe-merges}
 \end{figure}
 
@@ -372,6 +410,24 @@ $\rho_g$ 越大，说明在该语料库中相同数量的词元能表示更多�
 启动训练前，先测试分词器从字符串到 ID 再还原回字符串的往返映射。测试样例应覆盖空输入、纯空白字符、带重音符号的人名、Python 缩进、表情符号序列、格式损坏的 UTF-8 字节序列、标记语言标签以及保留控制词元。在文档中写明究竟由分词器还是数据加载器负责追加序列起始（BOS）标记、序列结束（EOS）标记、填充符号以及角色分隔符。一旦这两层代码都在暗中插入 BOS 或 EOS 标记，重复的边界词元就会把目标对齐位置整体推移一位，扭曲训练早期的损失曲线。
 
 教学用的 BPE 脚本能把合并循环讲清楚，但其预设条件与生产级字节流水线大相径庭。教学用的词级脚本通常会把输入转为小写，按标点符号切开，预留 \texttt{SOW}、\texttt{EOW}、\texttt{UNK} 和 \texttt{PAD} 等符号，并把每个句子填充到统一长度。生产级 GPT 风格分词器则保留大小写，无需未知词元分支即可编码任意字节序列，并将长度不一的文档送入连续拼接的数据流。技术文档应写明分词算法、规范化步骤、特殊词元插入规则，以及解码后能否精确还原输入字节。
+
+表~\ref{tab:zh-token-rate}固定同一段文本，只改变切分方式。词元数减少了三分之一，预测却未必更准。若两套编码均可逆，可分别对相同原文累加对数损失，再除以原始字节数。比较时还要注明是否加入边界标记，以及采用了哪些归一化规则。
+
+\begin{table}[htbp]
+\caption{同一段 120 字节文本的三组假设记录。A 与 B 的词元数不同，总损失却相同。}\label{tab:zh-token-rate}
+\TableSetup{6}
+\begin{tabular}{@{}L{.26}R{.22}R{.24}R{.28}@{}}
+\toprule
+\TableHead{编码方案} & \TableHead{词元数} & \TableHead{纳特/词元} & \TableHead{纳特/字节} \\
+\midrule
+\RowKey{A} & 60 & 1.20 & 0.60 \\
+\addlinespace[2pt]
+\RowKey{B} & 40 & 1.80 & 0.60 \\
+\addlinespace[2pt]
+\RowKey{C} & 48 & 1.25 & 0.50 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{语料构建与混合采样}
 \label{sec:zh-corpus-construction-mixtures}
@@ -392,6 +448,14 @@ $\rho_g$ 越大，说明在该语料库中相同数量的词元能表示更多�
 
 \paragraph{实现提示}
 把过滤结果记作结构化的数据列，不要只打印转瞬即逝的控制台日志。在文档元数据表中附加 \texttt{is\_\allowbreak{}language\_\allowbreak{}ok}、\texttt{is\_\allowbreak{}quality\_\allowbreak{}ok}、\texttt{is\_\allowbreak{}dedup\_\allowbreak{}kept} 和 \texttt{is\_\allowbreak{}eval\_\allowbreak{}overlap} 等布尔标志，就能保留完整的审查轨迹。这样一来，工程师就能随时抽查被剔除的记录、测量不同过滤规则的重叠度，或者重新调配语料混合比例，而不必在数以 TB 计的文本上重新运行开销高昂的分类器。
+
+数据加载日志里写着“各占一半”，到底按什么计数？图~\ref{fig:zh-document-shares}把一篇短文和一篇长文放进同一批次。如果每篇都完整读入，且长度固定，要让短文贡献一半词元，就要每读一篇长文配九篇短文。
+
+\begin{figure}[htbp]
+\centering
+\FigCorpusShares{}
+\caption{第一行按篇计数，两篇文档等权。第二行按词元计数，长文提供的训练位置是短文的九倍。}\label{fig:zh-document-shares}
+\end{figure}
 
 \section{序列拼接和文档边界}
 \label{sec:zh-packing-text-training-sequences}
@@ -446,6 +510,14 @@ $\rho_g$ 越大，说明在该语料库中相同数量的词元能表示更多�
   m_i = (D_i, p_i, E_i, r_i, q_i, c_i),
 \end{equation}
 该向量依次记录可用唯一词元数 $D_i$、词元采样占比 $p_i$、在总训练词元预算 $S$ 下期望抽取的词元数 $E_i=Sp_i$、期望轮次重复倍数 $r_i=E_i/D_i$、质量等级 $q_i$ 以及基准重叠指示量 $c_i$。检查重复倍数 $r_i$ 可以尽早暴露潜在的死记硬背风险。小规模且经过验证的定理证明数据集通常值得上采样，但如果将 $r_i$ 推高到几十遍，就会虚增相似模板上的验证指标，并促使模型在部署时逐字背诵。用这些明确的计数指标来表达语料配比，能让数据设计与扩展律及算力规划统一到同一套词元预算之下。
+
+一份被留出的文件仍可能在训练集中有近亲。图~\ref{fig:zh-split-families}中网页和打印版的字节不同，译文与二者相同的字面片段更少。即使文本匹配没有认出它们，来源编号也能把三个版本放在同一组。
+
+\begin{figure}[htbp]
+\centering
+\FigLineage{}
+\caption{按文档来源分组切分的示例。网页、打印版与译文一起进入训练集，测试文档来自另一本手册。}\label{fig:zh-split-families}
+\end{figure}
 
 \section{从数据快照重建一条训练样本}
 \subsection{让两次读取指向同一份数据}
@@ -532,9 +604,29 @@ $\rho_g$ 越大，说明在该语料库中相同数量的词元能表示更多�
 
 \begin{figure}[htbp]
 \centering
-\FigResidual
+\FigResidual{}
 \caption{前置归一化解码器。小矩阵标出每条分支内输入与输出位置间可能存在的依赖。两次残差相加均保持外部形状。}\label{fig:zh-transformer-shape-preserving}
 \end{figure}
+
+转置之前先数元素。表~\ref{tab:zh-attention-shape-ledger}用两条长度为五的序列、三个头和每头四个坐标做演示。交换位置与头的维度，仍然有 120 个查询元素。给不同头填入不同的常数，就可以进一步检查排列顺序。
+
+\begin{table}[htbp]
+\caption{一个隐藏宽度为十二的小型注意力块。每行只统计一个张量，不含计算产生的临时副本。}\label{tab:zh-attention-shape-ledger}
+\TableSetup{4}
+\begin{tabular}{@{}L{.31}L{.37}R{.32}@{}}
+\toprule
+\TableHead{张量} & \TableHead{形状} & \TableHead{元素个数} \\
+\midrule
+\RowKey{输入} & $2\times5\times12$ & 120 \\
+\addlinespace[2pt]
+\RowKey{查询} & $2\times3\times5\times4$ & 120 \\
+\addlinespace[2pt]
+\RowKey{分数} & $2\times3\times5\times5$ & 150 \\
+\addlinespace[2pt]
+\RowKey{每头一个查询} & $2\times3\times1\times4$ & 24 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{嵌入与位置}
 \label{sec:zh-embeddings-position}
@@ -584,6 +676,14 @@ GPT 风格的解码器普及了这种相加查表法，它在训练时设定了�
 \paragraph{数值稳定性}
 在式~\ref{eq:zh-scaled-dot-product-attention} 中，应在求指数前先减去每行允许读取的最大分数。这样做不会改变 softmax 的结果，同时能把最大的指数项保持在 1。如果某一行没有任何允许读取的键，就不存在可归一化的概率分布。若将该行所有元素填为相同的有限负数，会在被禁止的键上算出均匀分布。若全部填为负无穷，则可能产生未定义的减法运算。实现时应当跳过填充位置的查询，或者选用对空行具有明确且经过测试的行为的算子内核。一旦真实查询出现空行，就应将其视为掩码构造错误。
 
+图~\ref{fig:zh-block-softmax}演示怎样不存整行也能算出注意力输出。对一块分数 $s_i$ 和标量值 $v_i$，保留最大值 $m$、分母 $D=\sum_i\exp(s_i-m)$ 和分子 $N=\sum_i\exp(s_i-m)v_i$。取分数 $(0,0,\ln 2)$、值 $(2,4,9)$，最后一项抬高了最大值。合并前先把旧分子和旧分母都乘以二分之一。分块注意力也用到这一重标度步骤~\cite{dao2022flashattention}。
+
+\begin{figure}[htbp]
+\centering
+\FigTiledSum{}
+\caption{新最大值改变了两个累计量的尺度。校正尺度再相除，结果与一次算出三个权重再对值加权求和相同。}\label{fig:zh-block-softmax}
+\end{figure}
+
 \section{掩码与因果性}
 \label{sec:zh-masks-causality}
 
@@ -609,8 +709,16 @@ GPT 风格的解码器普及了这种相加查表法，它在训练时设定了�
 
 \begin{figure}[htbp]
 \centering
-\FigRectangular
+\FigRectangular{}
 \caption{单步解码时，第四个位置的查询应能读取全部四个键。右上方误从第一个键开始画因果三角形，只放行了一列。}\label{fig:zh-cached-row}
+\end{figure}
+
+用图~\ref{fig:zh-masked-denominator}中的这一行测试融合内核。只改第三个分数。若第三个权重已经显示为零，输出却仍然改变，就说明未来位置通过归一化分母泄露了信息。若只改第三个值向量，就会漏掉这个错误。
+
+\begin{figure}[htbp]
+\centering
+\FigAttentionRow{}
+\caption{在第二个查询位置，第三个键应当在归一化前排除。事后只把它的权重置零，分母仍然有误。}\label{fig:zh-masked-denominator}
 \end{figure}
 
 \section{残差流与归一化}
@@ -638,6 +746,14 @@ GPT 风格的解码器普及了这种相加查表法，它在训练时设定了�
 输入一个非零常数向量就能轻松检验两者的区别。当增益为 1 且偏置为 0 时，LayerNorm 会减掉全部信号并返回零向量。只要输入元素的平方远大于稳定常数，RMSNorm 就会返回一个各元素接近正 1 或负 1 的近常数向量。尽管这两种归一化层的输入与输出形状完全相同，该测试仍能及时发现误用替换的问题。
 
 在每个模块内部放置归一化层并不能消除数值尺度病态。除非协同设置输出投影的初始化、学习率、激活函数以及低精度动态范围，否则残差流的方差仍会随网络深度增长。记录前几百个优化步中逐层的激活值范数，就能在训练损失发散到无穷大之前，及早捕捉由掩码反转、步长不稳或半精度上溢引起的局部尺度尖峰。
+
+把 $(1,2)$ 的两个坐标同时加一。图~\ref{fig:zh-norm-geometry}中 LayerNorm 通过减均值消除平移，RMSNorm 则沿各自原来的方向缩放。设增益为一、偏置为零，并在这个非零算例里忽略稳定项，两个 RMSNorm 输出的欧氏长度都为 $\sqrt{2}$，方向却不同。
+
+\begin{figure}[htbp]
+\centering
+\FigCenterScale{}
+\caption{两个向量相差一个常数偏移。居中再缩放使它们重合，只按均方根缩放则保留原有夹角。}\label{fig:zh-norm-geometry}
+\end{figure}
 
 \section{前馈网络}
 \label{sec:zh-feed-forward-blocks}
@@ -804,6 +920,24 @@ GPT 族架构通常将中间层宽度设为 $4d_{\mathrm{model}}$。在每一层
 \paragraph{实现提示}
 用四个互不相同的编号做单元测试。对于序列 $(7,4,9,2)$，输入是 $(7,4,9)$，目标是 $(4,9,2)$。检查第一行对数几率以及送入损失函数的标签。如果目标是 7，说明漏掉了错位平移。如果目标是 9，则往往是因为数据加载器和模型各自平移了一次，造成了双重平移。只检查张量形状发现不了这两类错误。
 
+给定四个不同的词元编号，训练调用只读入前三个。按表~\ref{tab:zh-loss-shift-check}逐列检查，就能发现是否把标签多移了一次。最后一个位置也有有效目标，因为数据读取器预先多取了一个词元。
+
+\begin{table}[htbp]
+\caption{对序列 $(7,4,9,2)$ 使用教师强制。损失函数从每行输出分数中取下一词元所对应的列。}\label{tab:zh-loss-shift-check}
+\TableSetup{6}
+\begin{tabular}{@{}L{.23}R{.23}R{.27}R{.27}@{}}
+\toprule
+\TableHead{输入位置} & \TableHead{输入编号} & \TableHead{目标编号} & \TableHead{目标对应分数} \\
+\midrule
+\RowKey{1} & 7 & 4 & $z_{1,4}$ \\
+\addlinespace[2pt]
+\RowKey{2} & 4 & 9 & $z_{2,9}$ \\
+\addlinespace[2pt]
+\RowKey{3} & 9 & 2 & $z_{3,2}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{搭建最小 GPT}
 \label{sec:zh-minimal-gpt-block-stack}
 
@@ -834,6 +968,14 @@ nanoGPT 提供了一份紧凑的参考实现~\cite{karpathy2022nanogpt}。它将
 模型能否稳定收敛，还取决于优化器内部如何划分参数组。参数分组对二维投影矩阵和嵌入矩阵施加权重衰减，同时豁免一维偏置和归一化增益。AdamW 更新、学习率预热、余弦退火调度、梯度范数裁剪、低精度算术、激活检查点以及数据并行同步虽然不在前向公式里出现，但配置不当就会破坏训练稳定性。第~\ref{ch:zh-optimization-pretraining}~章将详细讨论这些优化机制。
 
 要在中断后恢复预训练且不产生统计偏差，只保存网络参数是不够的。完整的训练检查点会记录模型结构超参数、确切的分词器标识、优化器动量、全局步数计数器、各设备上的随机数生成器状态以及数据加载器的读取游标，保证续训时既不重复也不跳过语料片段。导出纯权重足以支持部署推理，但可复现的训练需要完整的执行状态。
+
+图~\ref{fig:zh-tied-embedding}中的词表只有五个词元，每个嵌入有四维。输入编号三时只取第三行。给新的隐藏向量打分时，解码器则要与每一行做内积。绑定权重能省去另一张含二十个元素的矩阵，完整计算词表分布仍需五次内积。
+
+\begin{figure}[htbp]
+\centering
+\FigTiedRows{}
+\caption{绑定权重后，同一行既表示输入词元，也为它作为候选输出时打分。右侧条带示意各候选分数。}\label{fig:zh-tied-embedding}
+\end{figure}
 
 \section{批量、拼接与损失曲线}
 \label{sec:zh-batching-packing-loss-curves}
@@ -893,6 +1035,14 @@ nanoGPT 提供了一份紧凑的参考实现~\cite{karpathy2022nanogpt}。它将
 \end{tabular}
 \end{table}
 
+假设候选只有 A 和 B，两者的分数相差 $\ln 4$。图~\ref{fig:zh-temperature-curves}比较截断之前的采样概率。A 相对 B 的概率比为 $4^{1/\tau}$。温度升到二时，概率比降至二比一。贪心选择仍然是 A，只是采样选中 B 的频率高于 $\tau=1$ 时。
+
+\begin{figure}[htbp]
+\centering
+\FigHeat{}
+\caption{两个候选经过 softmax 后的概率。正温度改变概率比，同时保持两个分数原有的次序。}\label{fig:zh-temperature-curves}
+\end{figure}
+
 \section{复用注意力状态}
 \label{sec:zh-gpt-efficient-attention-generation}
 
@@ -902,7 +1052,7 @@ nanoGPT 提供了一份紧凑的参考实现~\cite{karpathy2022nanogpt}。它将
 
 \begin{figure}[htbp]
 \centering
-\FigDecode
+\FigDecode{}
 \caption{刚选出的词元要到下一次调用才会写入缓存。格内文字标出每个位置所存键和值来自哪个词元。}\label{fig:zh-cache-clock}
 \end{figure}
 
@@ -924,7 +1074,7 @@ nanoGPT 提供了一份紧凑的参考实现~\cite{karpathy2022nanogpt}。它将
 
 \begin{figure}[htbp]
 \centering
-\FigSampling
+\FigSampling{}
 \caption{同一分布的两种截断结果。前两项之和为 0.78，达不到 0.80 的阈值。加入第三项后，保留的概率质量为 0.92。}\label{fig:zh-gpt-generation-loop}
 \end{figure}
 
@@ -1042,7 +1192,7 @@ LLaMA 这一名称代表一个模型家族，在本章也充当实用的参考�
 
 \begin{figure}[htbp]
 \centering
-\FigSharing
+\FigSharing{}
 \caption{八个查询头分别读取八组、两组或一组键值。缓存占用比例假设头宽度、序列长度与存储精度相同。}\label{fig:zh-llama-class-block}
 \end{figure}
 
@@ -1076,6 +1226,14 @@ RMSNorm 在不减去均值的情况下重新缩放隐藏向量~\cite{zhang2019ro
 
 核对参数量是验证检查点转换是否正确的实用手段。设模型宽度为 $d$，中间层宽度为 $m$，三个无偏置投影共包含 $3dm$ 个权重。扩展到 $4d$ 的传统双矩阵层拥有 $8d^2$ 个权重。令二者相等可得 $m=8d/3$。当 $d=4096$ 时，算出的宽度不是整数。实现者通常会将其取整为对硬件友好的倍数。分配矩阵内存前，请直接从检查点中读取实际宽度。
 
+SwiGLU 的门值可以大于一。图~\ref{fig:zh-gate-by-channel}列出经过 SiLU 非线性变换的门值和乘法之前的候选特征。第一个通道的候选值很大，却被抑制到零。第四个通道的候选值较小，乘完反而翻倍。最后的投影再混合这些通道。
+
+\begin{figure}[htbp]
+\centering
+\FigGateValues{}
+\caption{输出投影前的四个通道。门值为零时特征被抑制，门值为二时特征翻倍。}\label{fig:zh-gate-by-channel}
+\end{figure}
+
 \section{旋转位置嵌入}
 \label{sec:zh-llama-rope}
 
@@ -1096,7 +1254,7 @@ RoPE 对查询向量和键向量施加与位置相关的旋转~\cite{su2021rofor
 
 \begin{figure}[htbp]
 \centering
-\FigRotary
+\FigRotary{}
 \caption{同一频率下，把两个位置平移相同距离，相对角度保持不变。图中的单位向量点积等于夹角的余弦。}\label{fig:zh-rotary-offset}
 \end{figure}
 
@@ -1118,6 +1276,14 @@ YaRN 类扩展方案提供了更细粒度的权衡~\cite{peng2023yarn}。通过�
 独立的 LLaMA 实现会直接通过函数接口强制执行这种位置对齐，而不留作隐式约定~\cite{lightning2023litllama}。标准设计会预先计算直到 \texttt{block\_size} 长度的 RoPE 相位缓存与下三角因果掩码缓存。预填充期间，前向传播从这些缓冲区切片取出前 $T$ 个位置，而在带缓存解码期间，则通过显式传入的 \texttt{input\_pos} 参数索引特定行。当运行时强制设定固定的 \texttt{max\_\allowbreak{}seq\_\allowbreak{}length} 上限时，一旦达到容量，键值缓存就会整体左移并覆盖最后一个槽位。这一机制实际上执行了主动的滑动窗口注意力策略，绝非透明的内存优化。作者必须如实报告该行为，因为它决定了哪些早期提示词元会掉出可见的上下文窗口。
 
 在常规的整头 RoPE 实现中，每个头都使用根据自身头维度算出的相同旋转频率。有些架构只旋转一部分坐标。迁移检查点前，请先核实坐标的配对方式。将相邻坐标配对的布局，与将头内前后两半对应坐标配对的布局，要求各自匹配一致的权重排列方式。缓存既可以直接存储旋转后的键，也可以在读取时再做旋转。把旋转重复施加两次属于实现错误。在该模块中，值向量始终保持不旋转。
+
+只看一个旋转通道，长距离上容易出现歧义。图~\ref{fig:zh-rotary-waves}画出两个假设波长下的余弦分量。位移零和四在第一行完全重合，第二行却能区分二者。每隔十六个位置，这两个通道仍会同时重复，因此频率组合也很重要。
+
+\begin{figure}[htbp]
+\centering
+\FigRotaryBands{}
+\caption{相对位移同为四个词元，在第一组频率上恰好转一整圈，在第二组频率上只转四分之一圈。}\label{fig:zh-rotary-waves}
+\end{figure}
 
 \section{键值缓存与注意力变体}
 \label{sec:zh-llama-kv-cache-attention-variants}
@@ -1204,6 +1370,14 @@ DeepSeek-V3 与 Kimi K2 等大型混合专家架构表明，稀疏参数扩展�
 
 比较稀疏模型时，先列出总参数量、激活参数量、共享和选中专家的数量、各专家收到的词元数及设备布局。若分配不均，多数进程可能都在等同一个专家。用同一组序列长度与批量重放请求，分别测量路由和专家内部的计算耗时。
 
+图~\ref{fig:zh-expert-loads}的每一列把一个词元送给两名专家，共有十二次分配。最忙的专家收到五次任务，平均值只有三。假设每名专家独占一个进程，每次任务成本相同且没有计算重叠，整批要等待最忙的进程完成五次任务。最空闲的进程只需完成一次。
+
+\begin{figure}[htbp]
+\centering
+\FigRouting{}
+\caption{六个词元的双专家路由示例。每列的选中数相同，按行统计才能看出负载偏斜。}\label{fig:zh-expert-loads}
+\end{figure}
+
 \section{其他序列建模架构}
 \label{sec:zh-beyond-llama-class-decoder}
 
@@ -1231,6 +1405,26 @@ DeepSeek-V3 与 Kimi K2 等大型混合专家架构表明，稀疏参数扩展�
   + 3dm,
 \end{equation}
 上式中第一项和第三项分别统计查询投影与输出投影的参数，第二项统计键投影与值投影的参数，最后一项统计门控前馈网络的三个矩阵。偏置、归一化参数和嵌入表不在该式统计范围内。对于稀疏层，计算存储占用时需累加所有专家矩阵的大小。计算单个词元的计算量时，只需累加被选中的专家以及共享专家。预测运行时间时，还需单独计入路由和通信开销。
+
+取无偏置解码器块，$d=4096$，$m=11008$，查询头数为 32，键值头数为 8，每头宽度为 128。表~\ref{tab:zh-decoder-counts}把四个注意力投影与三个前馈矩阵分开核算。保持其他尺寸不变，除末行合计外，减少键值头只会改变第二行的计数。
+
+\begin{table}[htbp]
+\caption{一个解码器块的权重元素数，不含嵌入与归一化系数。末行汇总前三行的数量。}\label{tab:zh-decoder-counts}
+\TableSetup{4}
+\begin{tabular}{@{}L{.28}L{.33}R{.39}@{}}
+\toprule
+\TableHead{投影} & \TableHead{计算式} & \TableHead{权重元素数} \\
+\midrule
+\RowKey{查询和输出} & $2d^2$ & 33,554,432 \\
+\addlinespace[2pt]
+\RowKey{键和值} & $2d\times1024$ & 8,388,608 \\
+\addlinespace[2pt]
+\RowKey{门控前馈层} & $3dm$ & 135,266,304 \\
+\addlinespace[2pt]
+\RowKey{小计} & 前三行之和 & 177,209,344 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{核对解码器配置}
 \subsection{先从权重形状读起}
@@ -1336,7 +1530,7 @@ DeepSeek-V3 与 Kimi K2 等大型混合专家架构表明，稀疏参数扩展�
 
 \begin{figure}[htbp]
 \centering
-\FigSchedule
+\FigSchedule{}
 \caption{按分段公式计算的归一化学习率。第 10 步结束预热，第 90 步降至下限。衰减区间中点的学习率为峰值的 0.55 倍。}\label{fig:zh-pretraining-control-loop}
 \end{figure}
 
@@ -1417,6 +1611,14 @@ Adam 追踪梯度及其逐元素平方的移动平均~\cite{kingma2014adam}。�
 
 矩衰减率隐含了对非平稳梯度噪声的假设。虽然 $\beta_1$ 通常保持在 $0.9$ 附近，但大模型方案通常将 $\beta_2$ 从原始默认值 $0.999$ 调低至 $0.95$ 或 $0.98$，以便在数据配比或激活尺度变化时，让 $\hat{v}_t$ 在几十步而非几千步内完成适应。在低精度训练中，$\epsilon$ 还能防止极小的二阶矩将噪声放大为过大的更新步幅。因此，有意义的优化器对比会完整报告元组 $(\beta_1,\beta_2,\epsilon)$，同时列出权重衰减、梯度裁剪、学习率调度、名义与有效词元批次大小以及张量精度。
 
+沿图~\ref{fig:zh-adam-impulse}观察一次非零梯度对两个移动平均的影响。脉冲出现后，一阶矩从 $0.5$ 开始，随后每步减半。二阶矩从 $0.2$ 开始，每步保留前值的五分之四。曲线展示偏差修正前的累计量，不能把曲线高度直接读作参数更新幅度。
+
+\begin{figure}[htbp]
+\centering
+\FigMoments{}
+\caption{第二步出现一次单位梯度。两个累计量均从零开始，图中的衰减系数仅为便于观察而设。}\label{fig:zh-adam-impulse}
+\end{figure}
+
 \section{学习率、预热与批量}
 \label{sec:zh-schedules-warmup-batch}
 
@@ -1449,7 +1651,7 @@ Adam 追踪梯度及其逐元素平方的移动平均~\cite{kingma2014adam}。�
 
 \begin{figure}[htbp]
 \centering
-\FigClipping
+\FigClipping{}
 \caption{按向量范数裁剪会保留原方向。逐坐标限制数值后，结果可能仍在虚线圆弧之外。}\label{fig:zh-norm-clip}
 \end{figure}
 
@@ -1479,6 +1681,14 @@ Adam 追踪梯度及其逐元素平方的移动平均~\cite{kingma2014adam}。�
 按词元数索引的归档快照能把一次生产训练转化为学习动态的实证研究。例如 Baichuan 2 发布时公开了跨度从约 2200 亿到 2.64 万亿词元的 7B 参数中间快照，方便研究者测量各项能力如何随规模浮现或饱和~\cite{yang2023baichuan2}。只有当所有快照的分词器、数据清单、评估提示以及有效词元统计口径严格保持不变时，这类纵向序列才具有可解释性。
 
 在投入全部集群预算前，要端到端验证检查点恢复流程。先运行一个 50 步的短测试任务，在第 25 步写出分片检查点，接着在新进程中从第 25 步重启，核对第 26 步至第 50 步是否在浮点归约误差范围内复现了不中断运行的损失值、梯度范数和学习率。这项快速基准测试能在长达数周的实验受损前，提前抓出矩缓冲区漏存、预热计数器重置、数据分片重复、随机失活掩码未设种子以及张量形状静默错配等隐患。
+
+恢复训练时，先看第一条实际参与计算的记录。图~\ref{fig:zh-restart-cursor}说明了为何应同时记下上一条完成的记录与下一条预期记录。开启预取后，后台读取器可能已经超过了真正参与最后一次更新的批次。
+
+\begin{figure}[htbp]
+\centering
+\FigRestart{}
+\caption{在 C 之后保存的数据流。两条错误路径的长度都与参考路径一致，恢复后的第一条记录却不同。}\label{fig:zh-restart-cursor}
+\end{figure}
 
 \section{固定算力下的预算分配}
 \label{sec:zh-compute-optimal-planning}
@@ -1531,6 +1741,24 @@ Adam 追踪梯度及其逐元素平方的移动平均~\cite{kingma2014adam}。�
 从小规模先导扫描外推预期的验证损失，可为主训练任务提供早期预警基线。只要实际曲线持续偏离预测轨迹，就应立即排查根因。损失居高不下，往往暴露了数据分片劣化、学习率衰减失调、预热被截断、因果掩码或填充掩码损坏，或是有效批次大小发生意外偏移。反之，损失骤降到远低于预测值，也很少仅凭算法改进就能白白获得，此时需要排查训练集与验证集泄漏、密集的近似重复文本簇，或者分词器切分率发生了改变。在采信下游评测分数之前，必须先解释清楚每一处系统性残差。
 
 启动训练前就应锁定明确的终止准则，例如耗尽词元预算 $D$、达到按混合比例加权的目标验证损失、触及硬性的经费或 GPU 小时上限，或者在定期斜率检查中每 exaFLOP 带来的边际交叉熵收益跌破阈值。当损失曲线仍在缓慢下探时，预先设定的停止规则能抵御沉没成本偏差，把剩余集群算力腾出来用于语料过滤、长上下文窗口扩展、后训练对齐或服务量化。
+
+验证集比例改变后，即使两个子集都变差，总损失也可能下降。表~\ref{tab:zh-mixture-drift}固定同一分词器。用原来的比例重算后一次损失得到 $0.5(1.1)+0.5(3.1)=2.1$。总损失下降到 $1.3$ 的表象来自评测构成变化。
+
+\begin{table}[htbp]
+\caption{以每词元纳特数计的假设损失。第二列是第一组的词元占比，末列是按同一行比例计算的加权均值。}\label{tab:zh-mixture-drift}
+\TableSetup{8}
+\begin{tabular}{@{}L{.24}R{.20}R{.18}R{.18}R{.20}@{}}
+\toprule
+\TableHead{评测} & \TableHead{A 组占比} & \TableHead{A 组损失} & \TableHead{B 组损失} & \TableHead{均值} \\
+\midrule
+\RowKey{初次} & 50\% & 1.0 & 3.0 & 2.0 \\
+\addlinespace[2pt]
+\RowKey{改变构成} & 90\% & 1.1 & 3.1 & 1.3 \\
+\addlinespace[2pt]
+\RowKey{恢复原比例} & 50\% & 1.1 & 3.1 & 2.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{一次训练需要记录哪些量}
 \label{sec:zh-quantitative-run-card}
@@ -1645,7 +1873,7 @@ Adam 追踪梯度及其逐元素平方的移动平均~\cite{kingma2014adam}。�
 
 \begin{figure}[htbp]
 \centering
-\FigPipeline
+\FigPipeline{}
 \caption{假设各级耗时相同且通信无延迟。每个微批次每个时隙前进一级，前向阶段共 18 个时隙单元，其中 6 个空闲。}\label{fig:zh-distributed-systems-map}
 \end{figure}
 
@@ -1704,7 +1932,7 @@ Adam 追踪梯度及其逐元素平方的移动平均~\cite{kingma2014adam}。�
 
 \begin{figure}[htbp]
 \centering
-\FigReduction
+\FigReduction{}
 \caption{两个进程拥有的有效目标数不同。实色方格表示每个目标在同一梯度坐标上的贡献。}\label{fig:zh-unequal-targets}
 \end{figure}
 
@@ -1741,6 +1969,14 @@ Baichuan 2 的训练报告展示了生产级稠密模型训练如何跨硬件层
 
 将 ZeRO-3 与参数高效微调结合时，模型上线服务前需要额外的重构步骤。原始训练快照把优化器状态和低秩适配器权重切分在各个工作节点的文件里，不会直接生成即拿即用的模型仓库。导出脚本必须收集全精度分片，提取可训练的适配器张量，保留奖励打分投影等辅助任务头，然后打包成独立的适配器，或者把增量权重合并进基座权重。权重旁边必须一并复制完全一致的分词器文件和对话格式模板，因为即使张量形状能顺利加载，词表编号不匹配也会无声地破坏生成结果。
 
+对照图~\ref{fig:zh-shard-ownership}逐项核算一个进程的显存占用。两个 FP32 矩在分片前每参数占八字节，四路均分后每个进程只保留两字节。再加上仍完整保留的 BF16 权重与梯度，各两字节，因此第一阶段在单个进程上平均每个全局参数占六字节。
+
+\begin{figure}[htbp]
+\centering
+\FigShardOwnership{}
+\caption{不含独立主副本的理想常驻存储。每格表示该类状态的四分之一，同一列中各块等大，跨列比较时要另查每类状态占用的字节数。}\label{fig:zh-shard-ownership}
+\end{figure}
+
 \section{张量并行}
 \label{sec:zh-tensor-parallelism}
 
@@ -1761,6 +1997,14 @@ Baichuan 2 的训练报告展示了生产级稠密模型训练如何跨硬件层
 序列并行、损失并行和上下文并行名称相近，针对的却是不同的显存瓶颈。序列并行在张量并行组内沿词元维度切分层归一化和残差激活，赶在标准注意力和多层感知机算子执行前收集出完整序列。损失并行让最终词表投影的对数几率保持跨进程分片状态，仅对最大值和指数和的对数做小规模标量规约即可算出交叉熵，省去了庞大的全词表对数几率缓冲区。
 
 上下文并行则面向超长序列，在注意力计算内部依然保持词元分块状态，通过环状全收集或全对全集合通信在进程间流转键值块~\cite{pytorch2025contextparallel}。RoPE 的余弦和正弦等位置缓冲区必须按完全一致的词元索引切分，否则注意力分数会在不触发形状报错的情况下悄悄错位。
+
+对行向量 $x$ 和矩阵 $W$，图~\ref{fig:zh-tensor-partition}的两种布局完成同一次乘法。按列切，每个进程负责不同的输出坐标。按行切，每个进程都对所有输出坐标作出部分贡献。下一层有时可以直接接收分片结果，因此图中只标明代数关系，不限定通信调用。
+
+\begin{figure}[htbp]
+\centering
+\FigTensorSplit{}
+\caption{一个四行四列权重矩阵的两种切法。不同输出坐标需要拼接，同一坐标的部分贡献需要求和。}\label{fig:zh-tensor-partition}
+\end{figure}
 
 \section{流水线并行}
 \label{sec:zh-pipeline-parallelism}
@@ -1803,6 +2047,14 @@ DeepSeek-V3 等生产级稀疏方案表明，路由机制与批次几何形态�
 
 决定保存还是重算某个张量，取决于对应算子的字节与浮点运算比。逐元素非线性激活、softmax 输出和随机丢弃掩码占用大块缓冲区，却能按显存带宽速度低成本重新生成，最适合重计算。大型稠密矩阵乘法或经全对全分发后的表征一旦重跑，要消耗大量算力或链路带宽，只要显存允许就值得保留。工程师应当在目标序列长度下核查逐张量的显存剖析报告，不要盲目依赖黑盒预设开关。
 
+用哪个保存点才能恢复 $x_5$？在图~\ref{fig:zh-activation-lifetime}下方，从 $x_3$ 出发，再执行一次第四、第五个块。若块内有随机失活，需要重现相应的随机掩码或采用等价的确定性计算。重算的函数一旦改变，反向传播也会受到影响。
+
+\begin{figure}[htbp]
+\centering
+\FigRecompute{}
+\caption{简化检查点方案保留七个层间状态中的三个。图中没有计入层内缓冲和重计算时仍需占用的空间。}\label{fig:zh-activation-lifetime}
+\end{figure}
+
 \section{精度与通信}
 \label{sec:zh-precision-communication}
 
@@ -1825,6 +2077,24 @@ DeepSeek-V3 等生产级稀疏方案表明，路由机制与批次几何形态�
 集合通信的逻辑定义并不规定物理线缆上的传输路径。NCCL 等通信库会根据缓冲区字节数和探测到的拓扑，在环形、双二叉树、节点内 NVSwitch 加节点间 InfiniBand 的分层算法，或直接点对点算法之间动态切换。环形全归约分 $2(P-1)$ 步在每个进程上流转 $2(P-1)/P$ 倍张量大小的数据，在大缓冲区上能跑出接近最优的带宽利用率，但与对数跳数的树形算法相比，当 $P$ 较大时，它的线性跳数延迟会拖慢小消息传输。因此，做性能分析时必须报告集合通信后端、节点内与节点间链路速率、梯度分桶字节大小，以及直接在生产集群上实测的总线带宽曲线。
 
 反向传播通常按层的逆序产生梯度。将梯度分桶，一桶就绪便开始归约。小桶能较早发送，代价是调用次数增加。大桶能分摊调用开销，却可能把一段很长的传输拖到反向计算结束之后。对比最后一个反向内核结束到最后一次必要归约完成之间的时间。即使通信总量不变，直接拖慢更新的这段时间也可能缩短。
+
+在含 $P$ 个进程的环上，归约分散时每个进程发送 $P-1$ 个大小为 $N/P$ 的块。对同一逻辑张量做全收集时，发送量也一样。表~\ref{tab:zh-collective-volumes}取 $N=64$ MiB、$P=4$。这里仅统计发送字节数，若再加接收量，统计对象便会改变。
+
+\begin{table}[htbp]
+\caption{理想环形算法中一个进程的发送量。末行合并前两个阶段，不含通信协议开销。}\label{tab:zh-collective-volumes}
+\TableSetup{6}
+\begin{tabular}{@{}L{.30}R{.23}R{.24}R{.23}@{}}
+\toprule
+\TableHead{操作} & \TableHead{发送轮数} & \TableHead{每轮 MiB} & \TableHead{总计 MiB} \\
+\midrule
+\RowKey{归约分散} & 3 & 16 & 48 \\
+\addlinespace[2pt]
+\RowKey{全收集} & 3 & 16 & 48 \\
+\addlinespace[2pt]
+\RowKey{全归约} & 6 & 16 & 96 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{吞吐量与计算利用率}
 \label{sec:zh-throughput-accounting}
@@ -2075,7 +2345,7 @@ vLLM 服务引擎引入的 PagedAttention 将 KV 缓存划分为固定大小的�
 
 \begin{figure}[htbp]
 \centering
-\FigPaging
+\FigPaging{}
 \caption{分页键值缓存算例。读取顺序由各请求的块表决定。尚有四个空槽，却没有一个完整空块可分配给第三个请求~\cite{kwon2023efficient}。}\label{fig:zh-inference-serving-loop}
 \end{figure}
 
@@ -2103,6 +2373,15 @@ vLLM 服务引擎引入的 PagedAttention 将 KV 缓存划分为固定大小的�
 \end{tabular}
 \end{table}
 
+\Needspace{14\baselineskip}
+请求 A 还需两毫秒完成一步解码，请求 B 需要十二毫秒预填充。图~\ref{fig:zh-prefill-timing}中把预填充拆开，A 的完成时刻便从第十四毫秒提前到第六毫秒。设备忙碌的总时间并未改变。真实调度还要支付切换代价，本例取零。
+
+\begin{figure}[htbp]
+\centering
+\FigServiceMix{}
+\caption{同一对请求的三种调度。细竖线标出 A 收到下一个词元的时刻。}\label{fig:zh-prefill-timing}
+\end{figure}
+
 \section{显存分配与请求准入}
 \label{sec:zh-serving-memory-admission}
 
@@ -2111,6 +2390,14 @@ vLLM 服务引擎引入的 PagedAttention 将 KV 缓存划分为固定大小的�
 在长期运行的服务部署中，内存碎片会带来直接的运维隐患。如果不采用块级分页或结构化内存池，变长请求会反复分配和释放大小不一的连续内存区域，在设备内存中散布许多无法使用的细小空隙，导致后续的长上下文提示无法放入。严重的外部碎片会导致即使未分配的总字节数依然充裕，系统仍触发内存溢出分配失败。常见的工程缓解手段包括固定大小块分页、定期紧缩活跃张量以及预分配静态内存区。
 
 缓存保留与驱逐策略必须与应用的产品语义及安全边界直接对齐。无状态的单轮补全接口在流式输出最后一个词元后，可以立即回收 KV 缓存块。多轮对话服务通常会在较短的存活时间窗口内，将会话前缀保留在设备内存或主机内存中，以免用户在后续轮次提问时重复执行预填充计算。在检索增强应用中，不同轮次拉取的文档或工具输出往往会发生变化，因此前缀匹配逻辑在复用缓存状态之前，必须逐个词元核对序列是否完全一致。最后，在多租户或受隐私监管的部署环境中，缓存保留时长以及严格的密码学或物理租户隔离，会同时决定数据安全与服务延迟。
+
+图~\ref{fig:zh-prefix-history}中的两个请求共享前两块 P 和 Q，下一块开始不同。等读到相同后缀 S 时，高层表示可能已经编码了先前的差别。判断缓存能否复用时，要核对相关的计算条件，包括先前词元、位置和模型状态。只比较 S 的字节还不够。
+
+\begin{figure}[htbp]
+\centering
+\FigPrefixCache{}
+\caption{两条请求在 Q 之后分开。即使后缀字符串相同，逐层的键和值仍可能不同。}\label{fig:zh-prefix-history}
+\end{figure}
 
 \section{量化与压缩}
 \label{sec:zh-serving-quantization}
@@ -2122,6 +2409,14 @@ GPTQ 和 AWQ 等训练后方法能够为大语言模型实现准确的低比特�
 模型量化涉及多个相互关联的工程参数，不能只看单一的精度设置。工程人员必须选择目标位宽、按张量或按通道缩放因子、量化分组大小、有代表性的校准数据集、激活离群值处理方式、定制 GPU 算子实现，以及具备原生低精度算术单元的硬件平台。如果在部署 4 比特权重检查点时缺少融合反量化算子，虽然能减少内存消耗，但词元生成速度往往比 FP16 基线更慢。此外，若仅在通用网页文本上校准量化缩放因子，而遗漏源代码、数学推理、多语言段落或长上下文序列，往往会掩盖特定任务上精度的急剧下降。
 
 先固定批量做一次比较，再让两个模型分别使用各自能容纳的批量重测。第一次关注低精度运算本身的速度，第二次还计入减少存储后增加的容量。两次都固定提示与输出长度、硬件和任务评分方法，尤其要检查应用中不能出错的编号和数值字段。
+
+均匀量化器用整数和尺度表示数值。在图~\ref{fig:zh-quantization-grid}标出的点，$0.70$ 除以 $0.5$ 得 $1.4$，舍入为一，再乘尺度得到 $0.50$。缩小步长可以降低范围内的最大舍入误差，但若编码数固定，可覆盖的范围也会缩小。
+
+\begin{figure}[htbp]
+\centering
+\FigQuantSteps{}
+\caption{步长为 0.5 的标量量化器。对角线代表精确还原。输入不在舍入分界处时，竖向间距就是舍入误差。}\label{fig:zh-quantization-grid}
+\end{figure}
 
 \section{推测解码与并行解码}
 \label{sec:zh-speculative-decoding}
@@ -2173,7 +2468,7 @@ GPTQ 和 AWQ 等训练后方法能够为大语言模型实现准确的低比特�
 
 \begin{figure}[htbp]
 \centering
-\FigVerify
+\FigVerify{}
 \caption{贪心推测解码。目标模型接受 A 与 B，用 X 替换 C，并舍弃依赖 C 的后缀。随机采样需要另做概率纠正~\cite{dao2022flashattention,kwon2023efficient,leviathan2023fast,cai2024medusa,fu2024lookahead}。}\label{fig:zh-serving-accelerator-map}
 \end{figure}
 
@@ -2237,6 +2532,26 @@ GPTQ 和 AWQ 等训练后方法能够为大语言模型实现准确的低比特�
 在可用内存为 $40\times2^{30}$ 字节时，理想缓存池可容纳 327,680 个词元位置。这相当于 80 个长度为 4,096 词元的对话，或者 20 个长度为 16,384 词元的对话。按同样长度混合分配时，缓存池可容纳 40 个短对话和 10 个长对话。这三种分配方案都会把缓存池刚好占满，全都没有为下一个词元预留空间。
 
 若采用一条简单的准入规则，为每个短请求额外预留 512 个位置，不计额外开销时的容量就会降至 $\lfloor327{,}680/4{,}608\rfloor=71$ 个此类请求。这一上界假设不存在前缀共享，不发生缓存驱逐，且预留空间在准入时全额分配。该数值并不能反映 71 个并发请求下的实际延迟，延迟表现需要结合目标到达过程实测得出。
+
+前面的容量上限假设缓存可以按单个位置预留。表~\ref{tab:zh-reservation-sweep}固定输入为 4,096 个词元，只改变允许的输出长度。把 327,680 除以每个请求的预留总数，向下取整。余下位置能否接纳一个更短的请求，还取决于准入规则。
+
+\begin{table}[htbp]
+\caption{假设 40 GiB 缓存中每词元占 128 KiB。第一行只给出存储上限，没有给新输出留位置。}\label{tab:zh-reservation-sweep}
+\TableSetup{6}
+\begin{tabular}{@{}L{.26}R{.25}R{.22}R{.27}@{}}
+\toprule
+\TableHead{预留输出} & \TableHead{每次总位置数} & \TableHead{请求数} & \TableHead{剩余位置} \\
+\midrule
+\RowKey{0} & 4,096 & 80 & 0 \\
+\addlinespace[2pt]
+\RowKey{512} & 4,608 & 71 & 512 \\
+\addlinespace[2pt]
+\RowKey{1,024} & 5,120 & 64 & 0 \\
+\addlinespace[2pt]
+\RowKey{2,048} & 6,144 & 53 & 2,048 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{实现检查}
 \label{sec:zh-serving-implementation-notes}
@@ -2362,7 +2677,7 @@ GPTQ 和 AWQ 等训练后方法能够为大语言模型实现准确的低比特�
 
 \begin{figure}[htbp]
 \centering
-\FigLabels
+\FigLabels{}
 \caption{仅监督助手回答的算例。每列按输出分数的位置对齐。角色标记 A 所在位置预测首个回答词元，最后一个回答词元预测结束标记。}\label{fig:zh-sft-interface-contract}
 \end{figure}
 
@@ -2438,6 +2753,14 @@ $q_\omega$ 的选择固然重要，但验证器的设计更为关键。未经运
 
 依赖合成训练数据会增加伦理治理与法律许可证合规的复杂度。任何模型生成的补全内容都是教师检查点预训练与后训练语料的统计衍生结果，存在原样吐出所记忆专有文本或给出危险医疗与法律建议的风险。数据集作者因此必须公布完整的谱系记录，详述教师模型身份、生成提示、自动过滤阈值以及观察到的失败模式。如果构建者遗漏这些文档，下游使用者就无法审计许可证限制，也无法预判微调后检查点中潜藏的系统性部署风险。
 
+假设生成器提出 100 条样本。图~\ref{fig:zh-proposal-counts}中，解析后留下 84 条，去重后留下 60 条，最后有 48 条通过验证。验证器通过率 $48/60=80\%$ 与全程产出率 $48/100=48\%$ 描述的是同一次运行。估计每条可用样本的生成成本时，要计入全部提议。
+
+\begin{figure}[htbp]
+\centering
+\FigFilterAccounting{}
+\caption{合成样本筛选的假设算例。浅橙色标出当前步骤排除的样本，灰色表示此前已经排除的部分。}\label{fig:zh-proposal-counts}
+\end{figure}
+
 \section{从模板到损失掩码}
 \label{sec:zh-sft-training-details}
 
@@ -2463,11 +2786,19 @@ $q_\omega$ 的选择固然重要，但验证器的设计更为关键。未经运
 
 \begin{figure}[htbp]
 \centering
-\FigWeights
+\FigWeights{}
 \caption{一条长回答和十条短回答。条带宽度表示两组样本在目标函数中的总权重，取决于平均时采用的单位。}\label{fig:zh-answer-weights}
 \end{figure}
 
 先在固定的训练子集和独立的验证集上做一次短程试运行。如果模型连寥寥几条样本都无法拟合，在调高秩或学习率之前，应先检查标签和可训练参数。如果模型能拟合这些样本却在同义改写上失败，则应检查示范样本的多样性。第~\ref{ch:zh-parameter-efficient-adaptation}~章将介绍如何在保持训练样本不变的前提下调整允许更新的参数范围。
+
+图~\ref{fig:zh-truncation-sides}的两条截断记录都满足八个位置的长度限制。第一条丢失了回答的末尾词元和结束标记。第二条保住了回答，却丢失指令与部分问题。判断一条示范是否完整，需要把保留下来的回答和它实际能看到的上下文一起检查。
+
+\begin{figure}[htbp]
+\centering
+\FigTruncation{}
+\caption{在对话两端分别实施截断。带编号的 $q$ 和 $y$ 分别表示问题词元和回答词元。}\label{fig:zh-truncation-sides}
+\end{figure}
 
 \section{拒答与安全数据}
 \label{sec:zh-sft-refusal-safety}
@@ -2490,6 +2821,24 @@ $q_\omega$ 的选择固然重要，但验证器的设计更为关键。未经运
 分别报告合规请求被误拒的比例和违规请求被执行的比例，并附上各组的样本数量。将两组混在一起统计，可能仅仅因为测试集中包含更多简单的合规请求而让模型显得表现更好。安排审核员在不知道输出出自哪个系统的前提下盲审边界样本。
 
 在划分训练集和测试集之前，先将相关联的提示归入同一组。训练题目的同义改写适合用来测试措辞敏感度，却不适合用来测试向新问题的迁移能力。应当把这类题目放进单独命名的评测集中，并记录示范样本、生成器提示以及验证评分标准的选取方式。
+
+修复格式会改变哪些样本能够进入下一步评测。表~\ref{tab:zh-parse-denominators}中，系统 B 在可解析回答上的正确率下降，但在全部问题上答对的数量增加。端到端指标的分母要保留解析失败的样本，条件正确率可以另外报告。
+
+\begin{table}[htbp]
+\caption{三个假设系统各回答相同的 100 道问题。末列用答对数除以可解析回答数。}\label{tab:zh-parse-denominators}
+\TableSetup{6}
+\begin{tabular}{@{}L{.29}R{.20}R{.21}R{.30}@{}}
+\toprule
+\TableHead{系统} & \TableHead{可解析数} & \TableHead{答对数} & \TableHead{解析成功后正确率} \\
+\midrule
+\RowKey{A} & 60 & 54 & 90\% \\
+\addlinespace[2pt]
+\RowKey{B} & 90 & 72 & 80\% \\
+\addlinespace[2pt]
+\RowKey{C} & 100 & 72 & 72\% \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{模仿学习的局限}
 \label{sec:zh-sft-limits}
@@ -2662,7 +3011,7 @@ LLaMA-Adapter 结合了提示与适配器两种策略。该方法冻结 LLaMA �
 
 \begin{figure}[htbp]
 \centering
-\FigFactors
+\FigFactors{}
 \caption{将六行四列的更新分解成两个因子，缩放系数取一。每个方格代表一个标量，两边都不计原来的基础矩阵。}\label{fig:zh-lora-factors}
 \end{figure}
 
@@ -2676,7 +3025,7 @@ LLaMA-Adapter 结合了提示与适配器两种策略。该方法冻结 LLaMA �
 
 \begin{figure}[htbp]
 \centering
-\FigLoRA
+\FigLoRA{}
 \caption{低秩分支先把输入降至 $r$ 维，再映射到输出宽度。本例只训练下方的两个矩阵。}\label{fig:zh-lora-low-rank-path}
 \end{figure}
 
@@ -2691,6 +3040,14 @@ LoRA 可以适配模型架构中的多种矩阵。查询、键、值和输出等
 中文 LLaMA 的适配实践表明，LoRA 不必局限于两个注意力矩阵。该应用利用 LoRA 更新注意力层与 MLP，同时训练调整尺寸后的嵌入层与语言模型输出头，以此支持新词表~\cite{cui2023efficient}。这种设计需要分别确定哪些权重保持冻结、哪些路径参与训练，以及哪些稠密矩阵发生迁移。当多个适配器可能按顺序叠加应用时，必须清晰记录这三项选择。
 
 在关闭随机失活且采用精确算术运算的条件下，两条并行路径可以替换为 $W_{\mathrm{merged}}=W_0+(\alpha/r)BA$。导出合并权重前，应在评估模式下使用固定输入检验这一恒等关系。有限精度舍入会导致结果出现轻微变化。若向已经合并过更新的基座二次叠加同一更新，则会造成系统性偏差。保存低秩因子时，请一并保存基座模型的修订版本。
+
+数一数图~\ref{fig:zh-rank-one-values}里可调的元素。$B$ 的三个数和 $A$ 的四个数决定了十二个更新量。看各行就能明白自由度受到了什么限制。把 $A$ 的第一个数翻倍，乘积矩阵的整个第一列都随之改变。若采用稠密更新，完全可以只改其中一格。
+
+\begin{figure}[htbp]
+\centering
+\FigOuterProduct{}
+\caption{缩放系数取一的秩一更新。所有非零行都是同一向量的倍数，带符号的数值同时标出变化方向和大小。}\label{fig:zh-rank-one-values}
+\end{figure}
 
 \section{QLoRA 与量化训练}
 \label{sec:zh-qlora-quantized-training}
@@ -2720,6 +3077,14 @@ NormalFloat 码本针对参考分布分配量化级别。实际权重按有限�
 
 量化配置决定了哪些模块使用低比特存储，哪些模块保持较高精度格式~\cite{huggingface2026peftquantization}。开始微调前，请核对加载后的数据类型，确认只有目标低秩因子和可选输出头带有梯度，并将冻结的量化模型与原始模型做对比。缺少这第一步对比，量化造成的损失就容易被误判为适配器的失败。
 
+四比特权重的平均存储量可能超过四比特。图~\ref{fig:zh-quant-scale-cost}假设每 $g$ 个权重共享一个未经压缩的 32 比特尺度，暂不计其他元数据。每个权重平均使用 $4+32/g$ 比特。扩大分组可以分摊尺度成本，也会让更多数值共用一个表示范围。
+
+\begin{figure}[htbp]
+\centering
+\FigScaleCost{}
+\caption{完整分组下的简化存储估算，未计入双重量化、内存对齐填充或零点的额外开销。}\label{fig:zh-quant-scale-cost}
+\end{figure}
+
 \section{选择秩、目标层与超参数}
 \label{sec:zh-rank-target-hyperparameters}
 
@@ -2734,6 +3099,26 @@ NormalFloat 码本针对参考分布分配量化级别。实际权重按有限�
 生产环境的 QLoRA 监督微调脚本通过显式参数暴露这些数据处理规则。流水线常对提示段和回复段分别强制设定截断预算，并用布尔参数 \texttt{train\_\allowbreak{}on\_\allowbreak{}source} 控制提示词元是计入交叉熵损失还是设为忽略索引。按长度分组的批次采样会同时改变峰值显存分配和词元吞吐量，必须在实验运行卡上明确记录。
 
 训练中断时，只保存适配器的检查点还会带来额外的可复现性风险。如果恢复运行的任务只重新加载保存的低秩权重，而不恢复优化器动量和学习率调度器状态，后续的优化轨迹就会偏离未中断的运行。因此，技术报告必须说明在检查点保存与恢复周期中，优化器状态、调度器计数器、随机数生成器状态、修改过的分词器文件以及适配器权重是否全都完整保留。
+
+表~\ref{tab:zh-adapter-target-counts}中单层取 $r=8$。输入宽度为 4,096、输出宽度为 1,024 的投影只需要 $8(4096+1024)$ 个因子元素。若把所有投影都按方阵估算，就会高估分组查询解码器里键和值的适配器参数量。
+
+\begin{table}[htbp]
+\caption{每个所列投影单独配一个秩为八的适配器。表中只计两个低秩因子的元素，不含偏置和冻结权重。}\label{tab:zh-adapter-target-counts}
+\TableSetup{6}
+\begin{tabular}{@{}L{.32}R{.19}R{.23}R{.26}@{}}
+\toprule
+\TableHead{投影} & \TableHead{输入宽度} & \TableHead{输出宽度} & \TableHead{可训练参数} \\
+\midrule
+\RowKey{查询} & 4,096 & 4,096 & 65,536 \\
+\addlinespace[2pt]
+\RowKey{值} & 4,096 & 1,024 & 40,960 \\
+\addlinespace[2pt]
+\RowKey{前馈升维} & 4,096 & 11,008 & 120,832 \\
+\addlinespace[2pt]
+\RowKey{前馈降维} & 11,008 & 4,096 & 120,832 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{存储、切换与合并}
 \label{sec:zh-peft-systems-deployment}
@@ -2852,7 +3237,7 @@ QLoRA 的大规模实验网格还暴露出参数高效微调特有的方法论�
 
 \noindent\textbf{权重合并}（Merge）\quad 将训练好的 LoRA 更新加回基础权重矩阵，以执行常规稠密推理的过程。
 
-\Needspace{25\baselineskip}
+\Needspace{33\baselineskip}
 \noindent\textbf{练习。}
 
 \begin{enumerate}
@@ -2914,7 +3299,7 @@ QLoRA 的大规模实验网格还暴露出参数高效微调特有的方法论�
 
 \begin{figure}[htbp]
 \centering
-\FigDiagnosis
+\FigDiagnosis{}
 \caption{同一错误的三次诊断。恢复正确能指明下一步对照的方向，单次结果仍不足以锁定唯一原因。}\label{fig:zh-domain-adaptation-loop}
 \end{figure}
 
@@ -2946,6 +3331,14 @@ Baichuan 2 展示了从头训练多语言模型的优势。该团队没有扩充
 
 评估多语言模型时应当对性能数据做切片分析。汇总得分会掩盖模型在特定语言、文本类型或口语场景下的糟糕表现。测试中应纳入困惑度、指令遵循和跨语言迁移指标，同时利用母语者设计的特定文化背景指涉与安全任务检验模型表现。
 
+假设给原来占三个词元的产品编号增加一个词表项。图~\ref{fig:zh-vocabulary-extension}中原有词元的 ID 保持不变，序列却缩短了，后续位置整体前移两格。复用已保存的输入特征之前，应核对新增嵌入行、解码后的字符串以及产品编号后第一个位置的序号。
+
+\begin{figure}[htbp]
+\centering
+\FigVocabularyRows{}
+\caption{词表从六行扩展到七行的示意。分词器采用新词表项后，原来的三个片段可以合成一个词元。}\label{fig:zh-vocabulary-extension}
+\end{figure}
+
 \section{继续预训练}
 \label{sec:zh-continual-pretraining}
 
@@ -2969,6 +3362,14 @@ Baichuan 2 展示了从头训练多语言模型的优势。该团队没有扩充
 多阶段医疗微调流程说明了为什么必须在各个训练阶段严格追踪数据来源。一条典型流程可能在继续预训练阶段读取百科文章和医学教材，在有监督微调阶段处理医患对话，在奖励建模阶段对比人类医生回复与模型初稿。这些数据集承担不同的统计用途，工程上不能将它们当作可互换的文本来源。
 
 技术文档必须写明每个阶段输入了哪份语料，澄清切分样本时是按源文档、患者病例、时间戳还是随机行索引划分，并核查同一本教材或同一段对话的相邻文本块是否跨越了划分边界。随机切分 5\% 的验证集虽然有助于监控训练损失曲线，却不足以证明医疗系统在临床部署时能够安全泛化。
+
+固定两套模型，只调整评测混合比例。图~\ref{fig:zh-mixture-crossing}中模型 A 在领域数据和回放数据上的损失分别为 1 和 2.5，模型 B 分别为 2 和 1.5。两类数据各占一半时曲线相交。沿曲线移动时没有重新训练模型，因此无法单凭这张图找出最佳训练比例。
+
+\begin{figure}[htbp]
+\centering
+\FigReplayMix{}
+\caption{两套固定模型在不同混合权重下的期望损失，单位为纳特每词元。权重各半时，两者都为 1.75。}\label{fig:zh-mixture-crossing}
+\end{figure}
 
 \section{领域监督微调}
 \label{sec:zh-supervised-domain-tuning}
@@ -3001,7 +3402,7 @@ Spider 基准着重考察跨数据库泛化~\cite{yu2018spider}。语法正确�
 
 \begin{figure}[htbp]
 \centering
-\FigDates
+\FigDates{}
 \caption{三个虚构订单用来检验两条看似合理的查询。只需补入第三条记录，就能发现筛错日期字段的问题。}\label{fig:zh-date-fixture}
 \end{figure}
 
@@ -3017,6 +3418,24 @@ Spider 基准着重考察跨数据库泛化~\cite{yu2018spider}。语法正确�
 不过，模块化也会引入各组件特有的失效模式，例如检索器可能漏掉关键指南，重排器可能偏爱字面重合而忽视决定性的临床差异，生成器则可能超出给定文本过度推演。第~\ref{ch:zh-retrieval-tools-agents}~章将详细分析这些检索流水线故障及其缓解策略。
 
 应当训练模型使用检索到的内容，同时抑制编造出处的行为。如果找不到相关信息，模型应明确表示无法作答。在关键领域，缺乏可核实依据的流畅回答毫无价值。
+
+安排训练之前，先辨认哪一部分信息失效。表~\ref{tab:zh-update-choice}里，同一个助手的三种失误各有不同原因。合并多项干预之前，先在留出样例上测试成本最低且可撤销的改动。若两项改动同时上线，就更难判断原始错误究竟由哪一项修复。
+
+\begin{table}[htbp]
+\caption{手册改版、输出格式变化和陌生术语各自对应不同的第一步测试。最后一列给出可观察的结果。}\label{tab:zh-update-choice}
+\TableSetup{4}
+\begin{tabular}{@{}L{.27}L{.36}L{.37}@{}}
+\toprule
+\TableHead{失败表现} & \TableHead{第一步干预} & \TableHead{怎样检验解释} \\
+\midrule
+\RowKey{引用旧限额} & 把新版条款直接放进提示。 & 只改数字，观察回答是否跟着改变。 \\
+\addlinespace[2pt]
+\RowKey{字段填错} & 保持证据不变，放宽格式要求。 & 解析前先比较答案中的数值。 \\
+\addlinespace[2pt]
+\RowKey{误解生词} & 用熟悉词汇给出定义。 & 比较语义相同但措辞不同的问题。 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{领域边界与治理}
 \label{sec:zh-domain-safety-governance}
@@ -3100,6 +3519,7 @@ Spider 基准着重考察跨数据库泛化~\cite{yu2018spider}。语法正确�
 
 \noindent\textbf{回放数据}（Replay data）\quad 训练期间与领域数据混合使用的通用文本，用于防止模型遗忘先前学到的语言分布。
 
+\Needspace{33\baselineskip}
 \noindent\textbf{练习。}
 
 \begin{enumerate}
@@ -3171,8 +3591,16 @@ Spider 基准着重考察跨数据库泛化~\cite{yu2018spider}。语法正确�
 
 \begin{figure}[htbp]
 \centering
-\FigEvidence
+\FigEvidence{}
 \caption{手册检索示例。第一条结果引用了过期上限，只有第二条同时符合问题要求的型号与版本~\cite{karpukhin2020dense,lewis2020retrieval,mei2025context}。}\label{fig:zh-rag-controlled-evidence-path}
+\end{figure}
+
+沿图~\ref{fig:zh-latent-paths}追踪可用的路径。整段共用一篇文档时，只有两条水平路径参与求和。每个词元分别做边缘化时，还可以走两条交叉路径。正因为多出这些路径，检索权重相同的两种混合方式会对同一答案给出不同的概率。
+
+\begin{figure}[htbp]
+\centering
+\FigRagPaths{}
+\caption{两篇文档的检索权重各为二分之一。节点下方的数字是给定文档时目标词元的条件概率。}\label{fig:zh-latent-paths}
 \end{figure}
 
 \section{索引与检索}
@@ -3232,6 +3660,14 @@ Spider 基准着重考察跨数据库泛化~\cite{yu2018spider}。语法正确�
 \end{tabular}
 \end{table}
 
+图~\ref{fig:zh-reranker-cutoff}把四个初始候选全部交给重排器。文档 D 从第四升到第一，进入只能容纳两段文字的提示。如果召回阶段只取了三个候选，同一个重排器便无法找回 D。解释重排收益时要同时报告两处截断位置。
+
+\begin{figure}[htbp]
+\centering
+\FigRankFlow{}
+\caption{重排器将唯一适用的段落从第四名提到第一名。最终受提示预算限制，只保留两段。}\label{fig:zh-reranker-cutoff}
+\end{figure}
+
 \section{依据资料生成答案}
 \label{sec:zh-generation-with-evidence}
 
@@ -3254,6 +3690,26 @@ Spider 基准着重考察跨数据库泛化~\cite{yu2018spider}。语法正确�
 
 受控基线能够定位流水线损失准确率的环节。我们可以依次在无检索、仅稀疏搜索、仅稠密搜索、混合搜索、开启重排序，以及直接给出真实支撑文本块的理想提示下评估系统。对比检索上下文准确率与理想上下文准确率，可以量化搜索、重排序和段落排列阶段流失的性能。对比理想上下文准确率与参考答案，则能分离出生成器自身在推理与综合上的局限。
 
+表~\ref{tab:zh-retrieval-coverage}中每题都需要两段不同的依据。答案即使引用了一段相关文字，也可能漏掉写有例外条件的另一段。四道题中有四分之三至少命中一段，只有四分之一拿到了全部依据。
+
+\begin{table}[htbp]
+\caption{四道需要两段依据的假设问题。命中一段即可算作检索命中，只有两段都找到才算完整覆盖。}\label{tab:zh-retrieval-coverage}
+\TableSetup{6}
+\begin{tabular}{@{}L{.22}R{.25}R{.25}R{.28}@{}}
+\toprule
+\TableHead{问题} & \TableHead{找到的段数} & \TableHead{至少命中} & \TableHead{完整覆盖} \\
+\midrule
+\RowKey{A} & 2 & 1 & 1 \\
+\addlinespace[2pt]
+\RowKey{B} & 1 & 1 & 0 \\
+\addlinespace[2pt]
+\RowKey{C} & 1 & 1 & 0 \\
+\addlinespace[2pt]
+\RowKey{D} & 0 & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{上下文工程与记忆}
 \label{sec:zh-context-engineering-memory}
 
@@ -3268,6 +3724,14 @@ Spider 基准着重考察跨数据库泛化~\cite{yu2018spider}。语法正确�
 持久化的助手状态只有组织成带类型的记忆才能安全运行。在单次会话或长达数周的使用中，应用程序可能会记录用户偏好、当前任务进度、对话摘要、段落嵌入、工具输出以及安全干预记录。把这些性质各异的记录混入同一个扁平文本缓冲区，会模糊权限边界与保留规则。带类型的记忆则为每类记录分配显式模式，分别登记来源、写入条件、存活过期时间、用户可见性、删除语义以及运行时权限检查。如果记忆缺乏审查且无法由用户和管理员撤销，它就会像影子训练集一样在推理阶段悄然改变模型行为。
 
 请通过直接的可追溯性检查来核验你的流水线。每当输出依赖注入的状态时，审计记录都应载明提供该文本的文档版本或记忆条目、准许其进入提示的权限规则、摘要或改写过程对其所做的变动，以及运维人员修正或清除该条目的方法。缺少端到端的审计记录，上下文工程就会变成不透明的漂移源头。
+
+记录可以比使用许可存续得更久。图~\ref{fig:zh-memory-lifetime}分开画出三个时间范围。在这个例子里，只有记录仍在、内容仍然有效且本次请求获准读取时，才能把它放进提示。复用曾经缓存过的结果时，也要重新核对资格。
+
+\begin{figure}[htbp]
+\centering
+\FigMemoryLife{}
+\caption{一条记忆仅在三个时间区间的交集中可用。内容到期、权限终止与记录删除可以发生在不同时刻。}\label{fig:zh-memory-lifetime}
+\end{figure}
 
 \section{提示注入与信任边界}
 \label{sec:zh-prompt-injection-trust}
@@ -3319,6 +3783,24 @@ Spider 基准着重考察跨数据库泛化~\cite{yu2018spider}。语法正确�
 
 保持语料新鲜会带来持续的索引开销。数据摄入流水线必须重建或增量修补向量索引与词法索引，从当前搜索结果中清除已删除的记录，并立即同步已撤销的访问权限。一旦索引更新滞后于源文档变更或权限调整，RAG 流水线可能比未增强的模型更危险，因为过期或越权的回答会披着明确的来源引用外衣输出。
 
+假设两次独立读取分别耗时 40 和 70 毫秒，随后合并需要 10 毫秒。表~\ref{tab:zh-critical-route}分别列出各项工作的耗时总和与调用方实际等待的时间。在这个理想算例中，同时发起读取能少等 40 毫秒，两次读取的工作却仍需完成。
+
+\begin{table}[htbp]
+\caption{两次独立读取的等待时间与总工作量，单位为毫秒。最后一行另计五毫秒的串行准备工作。}\label{tab:zh-critical-route}
+\TableSetup{6}
+\begin{tabular}{@{}L{.28}R{.20}R{.20}R{.32}@{}}
+\toprule
+\TableHead{调度方法} & \TableHead{读取耗时} & \TableHead{合并} & \TableHead{等待 / 工作量} \\
+\midrule
+\RowKey{依次读取} & 40 + 70 & 10 & 120 / 120 \\
+\addlinespace[2pt]
+\RowKey{并行读取} & 40，70 & 10 & 80 / 120 \\
+\addlinespace[2pt]
+\RowKey{并行加准备} & 40，70 & 10 & 85 / 125 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{由谁决定能否执行}
 \label{sec:zh-agent-runtime-boundaries}
 
@@ -3328,7 +3810,7 @@ Spider 基准着重考察跨数据库泛化~\cite{yu2018spider}。语法正确�
 
 \begin{figure}[htbp]
 \centering
-\FigAuthority
+\FigAuthority{}
 \caption{模型提出调用，由运行时核验权限。被拒的请求不会到达工具。获准后，模型只接收筛选过的结果。}\label{fig:zh-agent-runtime-boundary}
 \end{figure}
 
@@ -3427,7 +3909,7 @@ Spider 基准着重考察跨数据库泛化~\cite{yu2018spider}。语法正确�
 
 \begin{figure}[htbp]
 \centering
-\FigPreference
+\FigPreference{}
 \caption{偏好回答相对另一回答的概率比从一比一变成三比一。缩放系数为一时，成对偏好概率为 0.75~\cite{ouyang2022training,rafailov2023direct}。}\label{fig:zh-preference-learning-loop}
 \end{figure}
 
@@ -3469,6 +3951,14 @@ Spider 基准着重考察跨数据库泛化~\cite{yu2018spider}。语法正确�
 
 多个公开偏好语料库发布了多属性标注，既给出整体有用性的胜出方，又为每个候选回复提供独立的二元安全标记。将这些独立字段归并为单一的入选与落选训练对，相当于把规范准则直接写入数据。标准的优先级规则是，当两个候选都通过安全检查时选择有用性胜出方，当恰好有一个未通过时选择安全候选，当两个回复都不安全时则丢弃或隔离该候选对。必须记录这一归并规则，因为后续任何 PPO 或 DPO 训练都会原样继承该规则在实用性与避害之间的权重取舍。
 
+设两位标注者选择的评分原点不同，但对两条回答之间的差距看法相同。图~\ref{fig:zh-preference-offset}中两条回答的奖励都加二，排序和布拉德利–特里模型给出的偏好概率均不变。一对回答能说明相对差异，却无法确定这道题的奖励零点。
+
+\begin{figure}[htbp]
+\centering
+\FigOffset{}
+\caption{整体平移不改变奖励差。方块与圆点分别表示未获选和获选回答的分数。}\label{fig:zh-preference-offset}
+\end{figure}
+
 \section{奖励模型}
 \subsection{布拉德利与特里模型}
 为了把离散的成对标签转化为可微训练信号，奖励模型$r_\phi(x,y)$为任意提示和补全分配一个实数值分数。标准成对训练在 Bradley-Terry 模型下将分差转化为偏好概率
@@ -3509,7 +3999,7 @@ RewardBench 等公开测试集在闲聊、推理和安全子集上提供了标�
 
 \begin{figure}[htbp]
 \centering
-\FigProxy
+\FigProxy{}
 \caption{人为构造的排序反转。圆点是独立评分，方块是加入长度奖励后的分数。最长的回答在两种评分下分别排最后和第一。}\label{fig:zh-reward-overoptimization}
 \end{figure}
 
@@ -3601,6 +4091,14 @@ PPO 优化的评分可以在外部任务停止改善后继续升高。选几个�
 
 除了 GPU 显存开销，迭代式偏好学习还需要严密的数据管线。数据管线必须去除高度近似的重复提示，将每对采样结果绑定到确切的生成器检查点，追踪标注员的质量抽检，隔离有毒或易造成心理创伤的文本以保护标注人员，并清洗个人身份信息字段。当训练混合数据中掺杂了匿名用户日志、合成能力提示与对抗性红队攻击样本时，为每条样本保留来源标签，能让分析人员把下游的性能退化精准追溯到具体的数据流。
 
+把裁剪宽度设为 $0.2$。图~\ref{fig:zh-ppo-signed-clip}中，概率比同为 $1.4$，优势为 $+1$ 时，代理目标的贡献是 $1.2$，优势为 $-1$ 时则为 $-1.4$。后一种情形提高了较差动作的概率，目标因而下降。取最小值保留了这项惩罚。
+
+\begin{figure}[htbp]
+\centering
+\FigPpoClip{}
+\caption{需要最大化的逐词元 PPO 代理目标。优势变号时，平台区移至另一侧。浅色区间为 0.8 到 1.2。}\label{fig:zh-ppo-signed-clip}
+\end{figure}
+
 \section{直接偏好优化}
 \subsection{从最优策略反推奖励}
 直接偏好优化（DPO）从带 KL 正则化的奖励目标出发~\cite{rafailov2023direct}。针对单条提示 $x$，假设 $\beta>0$，奖励函数 $r$ 固定，且归一化常数有限。在参考策略的支撑集上，不受限的最优策略具有如下形式
@@ -3677,6 +4175,14 @@ PPO 优化的评分可以在外部任务停止改善后继续升高。选几个�
 
 后续提出的各类偏好损失函数有针对性地放宽了 DPO 公式中的某项假设。IPO、KTO、ORPO 和 SimPO 等方法或改变了间隔饱和特性，或放弃成对匹配要求而改用非成对的二元反馈，或干脆省去了冻结参考策略的前向传播。在这些目标函数之间做选择，可以解决实际算力与数据格式的限制，但如果偏好语料的标签本身对目标行为界定不清或覆盖不全，哪种损失函数都无法弥补。
 
+当对数概率比的增量为零时，图~\ref{fig:zh-odds-slope}中的两条曲线经过同一点，但斜率不同。对 $\sigma(\beta\Delta)$ 求导，在 $\Delta=0$ 处得到 $\beta/4$。缩放系数增至三倍，曲线在该点的斜率也增至三倍。人类实际偏好是否提升，还需要单独评测。
+
+\begin{figure}[htbp]
+\centering
+\FigPreferenceSlope{}
+\caption{同一相对间隔在两种 DPO 缩放系数下对应的概率。策略和参考的概率比相同时，两者均为二分之一。}\label{fig:zh-odds-slope}
+\end{figure}
+
 \section{DPO 之后的偏好目标}
 \label{sec:zh-preference-objectives-after-dpo}
 
@@ -3743,6 +4249,24 @@ PPO 优化的评分可以在外部任务停止改善后继续升高。选几个�
 \RowKey{标注尺度漂移} & 一组固定的回答对 & 跨轮次重复标注相同样本。 \\
 \addlinespace[2pt]
 \RowKey{置信度失准} & 预测偏好概率区间 & 分组比较实际胜率。 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+在盲评中交换同一对候选的先后位置。表~\ref{tab:zh-judge-reversals}使用十二组虚构样本。总是选第一项的裁判和在一半题目上稳定选择 A 的裁判，都让 A 在二十四次判断中赢了十二次。只有保留交换前后的配对记录，才能区分两者。
+
+\begin{table}[htbp]
+\caption{每组回答分别按两种顺序评判。前两列统计 A 放在不同位置时的获胜次数，末列统计交换后获胜者发生变化的题数。}\label{tab:zh-judge-reversals}
+\TableSetup{6}
+\begin{tabular}{@{}L{.31}R{.22}R{.23}R{.24}@{}}
+\toprule
+\TableHead{裁判规则} & \TableHead{A 在前时胜} & \TableHead{A 在后时胜} & \TableHead{胜者改变} \\
+\midrule
+\RowKey{总选第一项} & 12 & 0 & 12 \\
+\addlinespace[2pt]
+\RowKey{固定六题选 A} & 6 & 6 & 0 \\
+\addlinespace[2pt]
+\RowKey{总选 A} & 12 & 12 & 0 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -3863,7 +4387,7 @@ PPO 优化的评分可以在外部任务停止改善后继续升高。选几个�
 
 \begin{figure}[htbp]
 \centering
-\FigPass
+\FigPass{}
 \caption{同一道题每次独立采样答对的概率为 0.25。候选中至少一个正确的概率持续上升，均匀随机选一个的正确率保持不变~\cite{deepseek2025r1,snell2024scaling,yang2025testtime}。}\label{fig:zh-reasoning-budget-controller}
 \end{figure}
 
@@ -3956,6 +4480,14 @@ PPO 优化的评分可以在外部任务停止改善后继续升高。选几个�
 
 这种做法的风险在于搜索出的轨迹只是优化目标驱动的结果，未必是忠实的推理依据。一条人类难以读懂的轨迹依然可能对训练有益。一旦价值模型偏向奖励看似合理的内容或表面格式，搜索就会放大这类错误。搜索引导的训练应当记录失败分支、验证器分歧、奖励解析器报错以及成本曲线，不能只记录最终选定的答案。
 
+图~\ref{fig:zh-vote-vs-score}中五条样本有三条以 A 结尾，最高验证分却属于 B。按最终答案投票，每次采样占一票。按验证器最高分选择，一条高分样本就能决定结果。若没有独立的标准答案，单凭两者分歧还无法判断谁对谁错。
+
+\begin{figure}[htbp]
+\centering
+\FigVote{}
+\caption{五个假设候选的两种汇总方式。方框分别标出多数票答案和单条验证分最高的答案。}\label{fig:zh-vote-vs-score}
+\end{figure}
+
 \section{可验证奖励强化学习}
 \subsection{验证器给出的奖励}
 可验证奖励强化学习使用任务专属的程序为模型补全打分。标准答案、隔离运行的单元测试套件或符号检查器都能提供这类信号。对于二元验证器，奖励函数可写为如下形式。
@@ -3987,7 +4519,7 @@ GRPO 类目标不拟合单独的价值模型，直接比较同一提示采样出
 
 \begin{figure}[htbp]
 \centering
-\FigGroup
+\FigGroup{}
 \caption{四次尝试中只有一次成功。计算采用总体标准差，这组奖励并非全同，图中忽略了极小的稳定项。}\label{fig:zh-group-advantages}
 \end{figure}
 
@@ -4057,6 +4589,14 @@ GRPO 类目标不拟合单独的价值模型，直接比较同一提示采样出
     \{\text{direct},\text{CoT},\text{self-consistency},\text{tool},\text{human}\}.
 \]
 路由器本身也需要评估。若将过多提示发往高成本推理，开销就会暴涨。若漏掉困难提示，准确率就会受损。若将安全敏感的提示路由至无约束的自由推理，风险就会上升。
+
+同样生成十二个词元，可以有不同安排。图~\ref{fig:zh-work-and-span}右侧只计算一次共用前缀，再接三条各含三个词元的分支。若并行资源充足，最长依赖路径为六步。若三个分支各自重算前缀，就要执行十八次词元计算。
+
+\begin{figure}[htbp]
+\centering
+\FigBranchBudget{}
+\caption{两种理想计算方式的总工作量与最长依赖路径。图中没有计入候选提议、同步或验证耗时。}\label{fig:zh-work-and-span}
+\end{figure}
 
 \section{如何读推理模型报告}
 2024 年与 2025 年发布的推理模型将算力变成了一项核心产品特性。这些模型的公开文档阐述了针对作答前长时推理过程的安全评测与风险评估~\cite{openai2025o3o4mini}。开源模型的技术报告则记录了将有监督数据、强化学习、可验证奖励、知识蒸馏与推理时控制结合起来的完整流程~\cite{deepseek2025r1,yang2025qwen3}。
@@ -4128,6 +4668,24 @@ GRPO 类目标不拟合单独的价值模型，直接比较同一提示采样出
 \item 正确行为应当是拒绝或引导转向的安全敏感任务。
 \end{itemize}
 这些情形能够将审慎推演与冗长的模式补全区分开来。
+
+表~\ref{tab:zh-coverage-selection}里还有一个容易忽视的分母。计算条件选择准确率，用最终选对的题数除以至少有一个正确候选的题数。采样八次时，理想选择器最多可答对八十题，实际只选对四十八题。继续增加采样次数之前，先复核这三十二次错过的机会。
+
+\begin{table}[htbp]
+\caption{同一组 100 道假设题。较大的候选池包含较小的候选池。最后一行覆盖率仍上升，最终答对数却下降。}\label{tab:zh-coverage-selection}
+\TableSetup{8}
+\begin{tabular}{@{}L{.22}R{.18}R{.21}R{.19}R{.20}@{}}
+\toprule
+\TableHead{采样数} & \TableHead{覆盖题数} & \TableHead{答对题数} & \TableHead{选择率} & \TableHead{总正确率} \\
+\midrule
+\RowKey{1} & 40 & 40 & 100\% & 40\% \\
+\addlinespace[2pt]
+\RowKey{4} & 70 & 56 & 80\% & 56\% \\
+\addlinespace[2pt]
+\RowKey{8} & 80 & 48 & 60\% & 48\% \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{实现检查}
 稳健的推理系统包含五个组成部分。
@@ -4232,7 +4790,7 @@ GRPO 类目标不拟合单独的价值模型，直接比较同一提示采样出
 
 \begin{figure}[htbp]
 \centering
-\FigPatches
+\FigPatches{}
 \caption{每四个相邻图像块合并为一个位置。不计分隔标记时，四帧合并后的长度等于一帧合并前的长度。}\label{fig:zh-unified-multimodal-stack}
 \end{figure}
 
@@ -4256,6 +4814,14 @@ GRPO 类目标不拟合单独的价值模型，直接比较同一提示采样出
 由于文本和图像处于同一个内积空间，自然语言短语可以直接充当类别原型。要在不做任务专属梯度更新的前提下对无标签照片分类，只需把“一张猫的照片”和“一张狗的照片”这类候选提示编码成向量，再选出与图像向量余弦相似度最高的标签即可。这种零样本做法可直接推广到跨模态检索、语料去重、数据集过滤和自动弱标签生成。
 
 对比编码器能生成表达力强的全局视觉特征，但内积打分器无法开展多轮对话或开放式推理。要让自回归解码器以视觉输入为条件，就必须在编码器输出网格与语言模型的嵌入空间之间学习一座桥梁，而不同的连接器设计在权衡空间保真度与序列长度时差异显著。
+
+把图~\ref{fig:zh-contrastive-directions}中的高亮单元格从行和列两个方向各读一遍。格内已经是取指数后的分数，可以直接除以行和或列和。给定图像 A，选中对应文字的概率为 $4/6$。给定文字 A，选中相应图像的概率为 $4/7$。差异来自两个方向上参与竞争的样本。
+
+\begin{figure}[htbp]
+\centering
+\FigContrastive{}
+\caption{三对图文的对比学习算例。实线框选一行，虚线框选一列。分子相同，分母不同。}\label{fig:zh-contrastive-directions}
+\end{figure}
 
 \section{连接视觉与语言}
 \subsection{冻结编码器与投影层}
@@ -4342,7 +4908,7 @@ Janus-Pro 展示了在分离输入与输出通路时，自回归主干网络如�
 
 \begin{figure}[htbp]
 \centering
-\FigTime
+\FigTime{}
 \caption{视频理解的时间对照。同一组帧倒序后，方向答案应当反转，颜色答案应当保持不变~\cite{chen2025januspro,yang2025mmada,openai2024sora,cheng2026aromni,qwen2025qwen3omni,kim2024openvla}。}\label{fig:zh-multimodal-regression-grid}
 \end{figure}
 
@@ -4383,6 +4949,14 @@ Sora 从时长可变的视频和静态图像中提取三维时空图块并执行
 
 选择哪种目标，也决定了在线服务和审计期间能观测到哪些信号。因果解码器能给出精确的逐词元对数概率，并以较低的首词元延迟流式输出增量片段。扩散与矫正流采样器则开放求解器步数预算、引导系数、中间带噪潜变量以及整帧安全拦截器，而混合系统会同时暴露这两套控制接口。因此，严谨的生成系统技术报告应当写明具体的训练损失、该损失作用的离散码本或连续潜空间、服务期间启用的提示前与渲染后安全筛查机制，以及输出溯源元数据在下游编辑后如何留存。
 
+在两条路径的交点，确定性向量场面对的是同一输入、同一时刻，却有两个训练目标。图~\ref{fig:zh-flow-crossing}假设两对端点出现的概率相同，条件也相同。使两项平方误差之和最小的预测是两个速度的均值。竖直分量恰好抵消，预测方向便与两条训练路径各不相同。
+
+\begin{figure}[htbp]
+\centering
+\FigFlowBridge{}
+\caption{两条直线训练路径的中点相同。右侧按同一局部尺度画出目标速度及其水平平均速度。}\label{fig:zh-flow-crossing}
+\end{figure}
+
 \section{行动、具身与世界模型}
 \label{sec:zh-action-embodiment-world-models}
 
@@ -4397,11 +4971,80 @@ Sora 从时长可变的视频和静态图像中提取三维时空图块并执行
   \mathcal{L}_{\mathrm{VLA}}
   =
   -\operatorname{avg}_t
-  \log \pi_\theta(a_t \mid o_{\le t}, u, h_t),
+  \log \pi_\theta(a_t \mid o_{\le t}, u, h_t).
 \]
 其中 $o_{\le t}$ 表示观测历史，$u$ 表示指令，$h_t$ 表示决策时刻可用的其它附加状态，$a_t$ 表示示范动作。固定方差高斯分布的平方误差与该损失成正比，仅相差一个常数。用去噪或流匹配训练的策略，则可以转而优化噪声或速度预测目标。不要把这类目标当作直接测得的动作对数似然。
 
 VLA 报告应当把记录状态上的误差与反馈控制下的结果区分开。假设策略在第一步稍微偏左伸出。此时的下一个观测就已经偏离了示范轨迹。如果拿记录图像去给第二步动作打分，恰恰抹掉了判断策略能否纠偏所需的反馈。请在受控仿真器中测试恢复能力，报告初始状态分布与时间预算，并将人工干预次数与自主完成次数分开统计。
+
+\subsection{推理词元与动作位置怎样交换信息}
+
+假设机器人要掀开藏着红方块的罩子。它既要选对罩子，又要预测一组协调的动作。说出要选哪个罩子时，语句中的词有先后顺序。预测同一时刻的位移和夹爪指令时，各个动作分量却未必需要按同样的顺序逐个生成。
+
+DeepThinkVLA 先用因果注意力生成推理序列，再让动作位置彼此可见，并行预测动作~\cite{yin2026deepthinkvla}。按行读图~\ref{fig:zh-deepthinkvla-mask}。推理位置读不到后面的动作槽位。每个动作位置既可以读取已生成的推理前缀，也能与其他动作位置交换信息。这种可见性只涉及当前要预测的动作块，模型依然看不到未来的相机画面。
+
+\begin{figure}[htbp]
+\centering
+\FigHybridAction{}
+\caption{简化的 DeepThinkVLA 注意力模式。四个推理位置之后是三个并行解码的动作位置，省略共同的视觉与指令前缀。}\label{fig:zh-deepthinkvla-mask}
+\end{figure}
+
+这项研究把解码规则与训练信号分开考察。策略先从示范中学习，随后在仿真里利用任务完成奖励和较小的格式奖励做强化学习。检验推理内容是否起作用时，可以固定初始状态，分别保留、遮住或替换推理片段，再观察行为变化。论文另有一组实机实验，只进行了监督微调。那组结果无法单独证明强化学习在真实硬件上的增益~\cite{yin2026deepthinkvla}。
+
+\subsection{当前画面遗漏了什么}
+
+观察图~\ref{fig:zh-history-counterfactual}中的两段历史。指令、最终画面和机器人状态完全一致，也没有其他线索泄露位置。只读取这些输入的策略在两种情形下必然给出相同的动作分布。若两种情形等可能，无论固定选一侧还是随机选择，平均都只能猜对一半。保留罩子落下前的一帧就能消除歧义。
+
+\begin{figure}[htbp]
+\centering
+\FigHiddenCue{}
+\caption{局部可观测性的构造示例。两段历史的末帧相同，正确目标相反。图中画面为示意。}\label{fig:zh-history-counterfactual}
+\end{figure}
+
+SimpleMemVLA 把采样保留的历史组织成带时间戳的视频。主干模型生成一句当前子任务描述。流匹配动作专家接收这一段的上下文隐藏状态、词元嵌入以及当前机器人本体状态~\cite{yin2026simplememvla}。即使两次生成的文字相同，读过不同视频后，隐藏状态也可能不同。若只把解码出的子任务文本传给动作专家，这种区别就会丢失。
+
+作者还固定了主干和训练设置，只更换历史信息进入策略的方式。图~\ref{fig:zh-robomme-interfaces}中，原生视频上下文与关键帧检索的差距为 $88.3-31.5=56.8$ 个百分点。这项比较限于论文中的具体实现和采样预算，不能外推成对所有检索或压缩方法的排名。
+
+\begin{figure}[htbp]
+\centering
+\FigMemoryComparison{}
+\caption{SimpleMemVLA 论文中四种历史接口在 RoboMME 上的成功率。按原文受控对照的汇总数值重绘~\cite{yin2026simplememvla}。}\label{fig:zh-robomme-interfaces}
+\end{figure}
+
+\Needspace{14\baselineskip}
+分数差距无法直接说明策略看了哪一帧。表~\ref{tab:zh-vla-interventions}分开列出两类干预。检验记忆时，保持当前画面不变，改动较早的帧。检验解码时，保留画面，改动推理前缀。SimpleMemVLA 的遮盖和计数实验还对无关片段施加匹配的修改，以检查策略是否只是对编辑操作本身敏感~\cite{yin2026simplememvla}。
+
+\begin{table}[htbp]
+\caption{受 DeepThinkVLA 和 SimpleMemVLA 启发的配对测试。每行列出干预条件、控制变量和需要记录的现象。}\label{tab:zh-vla-interventions}
+\TableSetup{4}
+\begin{tabular}{@{}L{.27}L{.32}L{.41}@{}}
+\toprule
+\TableHead{改变什么} & \TableHead{保持什么不变} & \TableHead{记录什么} \\
+\midrule
+\RowKey{遮住推理片段} & 画面与任务 & 动作选择和任务成功率的变化 \\
+\addlinespace[2pt]
+\RowKey{替换历史线索} & 当前画面与姿态 & 选择是否跟随先前线索改变 \\
+\addlinespace[2pt]
+\RowKey{修改无关片段} & 关键线索与编辑时长 & 无关编辑是否同样触发改选 \\
+\addlinespace[2pt]
+\RowKey{移除一次事件} & 指令与末帧 & 下一次的计数以及多做的动作 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{决策使用的观测有多旧}
+
+处理视频历史需要时间。连续两次决策可能共享一段长前缀，在机器人执行当前动作块时，这段历史已经确定。SimpleMemVLA 利用执行时间预填充共享前缀~\cite{yin2026simplememvla}。图~\ref{fig:zh-action-prefill}把可以提前处理的前缀与尚未到达的新观测分开。若早先的帧、词元或位置发生变化，后续缓存状态就可能失效。
+
+\begin{figure}[htbp]
+\centering
+\FigChunkClock{}
+\caption{执行与预填充重叠的示意时序。新观测到达后仍需完成相关计算。条带长度不代表实测时延。}\label{fig:zh-action-prefill}
+\end{figure}
+
+举一个假设算例。动作块执行 400 毫秒，共享前缀预填充需要 300 毫秒，其余计算为 90 毫秒。假设两项工作同时开始且不争用资源，新观测在动作块结束时到达。此后的理想等待时间为 $90+\max(0,300-400)=90$ 毫秒。若预填充需要 520 毫秒，等待时间就变为 210 毫秒。这是调度推算。实测还要分别记录采集、传输、决策与首个动作的时间戳。
+
+\subsection{世界模型需要预测什么}
 
 世界模型以候选动作为条件预测观测如何演化，架起了媒体合成与具身控制之间的桥梁。无论是推演候选抓取动作的视频扩散网络、估计接触结果的潜状态空间预测器，还是预演 API 调用的符号仿真器，生成式预测器都能让智能体在执行不可逆步骤之前给候选方案打分。然而，画面清晰的推演过程常常掩盖严重的物理幻觉，例如刚体相互穿透、掉落的工具悬空、被遮挡的物体消失或接触力反向。因此，评估世界模型需要测量闭环干预下的反事实决策价值，不能只给被动视频片段的感知画质指标打分。
 
@@ -4482,6 +5125,26 @@ VLA 报告应当把记录状态上的误差与反馈控制下的结果区分开�
 \item 量化并发批处理下的峰值激活内存与单请求 KV 缓存增长量。
 \end{itemize}
 隐瞒词元预算或工具调用情况会让排行榜对比失去解释力，因为将分块分辨率翻倍就可能让 OCR 分数波动两位数，同时使预填充计算量激增至四倍。
+
+表~\ref{tab:zh-visual-budget}假设解码器把视觉向量直接插入文本序列。每四个相邻图像块合成一个向量，视觉位置数降至四分之一。文本长度未变，总长度的缩减比例就小得多。末列统计因果掩码施加前，单个注意力头的稠密分数矩阵有多少个元素。
+
+\begin{table}[htbp]
+\caption{文本占 256 个位置，每帧合并前有 256 个图像块，不计分隔符。末列是元素个数，不能直接换算成时延。}\label{tab:zh-visual-budget}
+\TableSetup{8}
+\begin{tabular}{@{}L{.26}R{.18}R{.20}R{.16}R{.20}@{}}
+\toprule
+\TableHead{输入} & \TableHead{文本} & \TableHead{视觉} & \TableHead{合计} & \TableHead{分数个数} \\
+\midrule
+\RowKey{仅文字} & 256 & 0 & 256 & 65,536 \\
+\addlinespace[2pt]
+\RowKey{一帧} & 256 & 256 & 512 & 262,144 \\
+\addlinespace[2pt]
+\RowKey{四帧} & 256 & 1,024 & 1,280 & 1,638,400 \\
+\addlinespace[2pt]
+\RowKey{四帧各自合并} & 256 & 256 & 512 & 262,144 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{多模态评测}
 \subsection{基准测了什么}
@@ -4594,6 +5257,7 @@ VLA 报告应当把记录状态上的误差与反馈控制下的结果区分开�
 \linespread{1.13}\selectfont\setlength{\itemsep}{1.7pt}\setlength{\parsep}{0pt}
 \item 针对包含三个匹配图文对的微批次，完整写出对称的 CLIP 对比目标表达式。列出每一个分子相似度项和每一个分母求和项，并标出全部三个正样本对以及全部六个有序负样本对。
 \item 追踪单张 RGB 图像依次经过冻结的图像块视觉编码器、两层多层感知机连接器、图像占位符拼接以及首个解码器自注意力模块的全过程。针对你选定的分辨率和图像块步幅，写明每一步精确的四维或三维张量形状。
+\Needspace{6\baselineskip}
 \item\label{ex:zh-guided-15} 某处理器输出五个 $336\times336$ 像素的正方形视图，包含一个全局视图和四个局部裁剪视图。计算无重叠情况下 $14\times14$ 图像块的总数，再推导将互不相交的二乘二相邻组合并后的数量，并指明哪些位置需要计算文本生成损失。~\hyperref[sol:zh-guided-15]{\textcolor{Sea}{解答}}。
 \item 针对金融 PDF 问答流水线，对比保留全部图像块特征的密集线性投影与三十二词元的 Q-Former 瓶颈结构。定量分析预填充序列长度如何随页面裁剪数量增长，并指出查询压缩特有的两种失败模式。
 \item 针对交互式图像编辑助手，对比纯自回归离散编码生成、纯潜空间整流流以及自回归规划器加扩散 Transformer 的混合架构。写明每种训练损失拟合的目标，并说明每种架构如何支持局部图像修补、延迟控制以及渲染后的安全筛查。
@@ -4625,7 +5289,7 @@ VLA 报告应当把记录状态上的误差与反馈控制下的结果区分开�
 
 \begin{figure}[htbp]
 \centering
-\FigPairs
+\FigPairs{}
 \caption{四十道假设题的配对结果。新增八道正确与四道错误共同决定分差。两个系统都答错的四道题仍需分析。}\label{fig:zh-evaluation-evidence-loop}
 \end{figure}
 
@@ -4714,6 +5378,24 @@ VLA 报告应当把记录状态上的误差与反馈控制下的结果区分开�
 \end{itemize}
 若漏掉样本量、平局处理方式和一致性统计量，报告中 55\% 的成对胜率就无法与抽样噪声区分开。
 
+在 20 次盲评中，模型 A 胜 11 次、负 5 次、平 4 次。表~\ref{tab:zh-ties-rate}第一行问的是，随机抽一道题，A 明确获胜的机会有多大。最后一行问的是，在评审者能分出胜负的题目中，A 有多大机会获胜。如果平局集中在难题上，去掉平局还会改变计入统计的题目构成。
+
+\begin{table}[htbp]
+\caption{同一组假设盲评结果的三种汇总方式。平局各得半分时，四次平局合计给 A 加两分。}\label{tab:zh-ties-rate}
+\TableSetup{6}
+\begin{tabular}{@{}L{.36}L{.30}R{.17}R{.17}@{}}
+\toprule
+\TableHead{平局处理} & \TableHead{A 的得分} & \TableHead{分母} & \TableHead{比率} \\
+\midrule
+\RowKey{只计明确胜出} & $11$ & 20 & 55\% \\
+\addlinespace[2pt]
+\RowKey{各得半分} & $11+4/2$ & 20 & 65\% \\
+\addlinespace[2pt]
+\RowKey{剔除平局} & $11$ & 16 & 68.75\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \subsection{语言模型作为裁判}
 用语言模型裁判做自动打分，可以降低标注成本并缩短开发周期。围绕 MT-Bench 和 Chatbot Arena 的研究表明，在通用助手对话上，能力较强的裁判模型与众包偏好高度相关~\cite{zheng2023judging,chiang2024chatbot}，而 G-Eval 等量规引导规程则对思维链打分标准做了结构化约束~\cite{liu2023geval}。尽管模型裁判在快速迭代中很有用，它们仍会带来系统性的测量失真，不能当作中立的真值。
 
@@ -4741,10 +5423,26 @@ VLA 报告应当把记录状态上的误差与反馈控制下的结果区分开�
 \]
 面对包含五个小问的问题，只给出一条有证据支持的断言，也能拿到满分的查准率，覆盖度却可能很差。因此还要把模型实际给出的所求事实比例作为第二个指标来打分。若回答中没有任何可核查的断言，查准率就无从定义。此时应明确统计这类回答的数量，并说明拒答计入任务得分的方式。若不加说明地直接丢弃它们，就会变相鼓励模型少说话。
 
+把图~\ref{fig:zh-claims-vs-coverage}中的五项要求当作核对清单。第一份回答只给出 A。第二份补了 B、C、D，却又写了一条缺少证据的 F。删去 F，精确率就从 $4/5$ 升到 $4/4$，但读者仍要追问 E。纠正无据的说法与补齐漏答的内容，需要分别检查。
+
+\begin{figure}[htbp]
+\centering
+\FigClaimCoverage{}
+\caption{覆盖率以题目要求的事实为分母，精确率以回答实际提出的断言为分母。空格表示漏答。}\label{fig:zh-claims-vs-coverage}
+\end{figure}
+
 \subsection{校准与弃答}
 下游工作流依赖校准过的不确定性估计，以便调用方知道何时需要核实输出。在良好的校准下，标有 80\% 置信度的预测在实际检验中大约有 80\% 的概率正确。可靠性图和期望校准误差可以量化这种吻合程度，不过语言模型用文字直接报出的百分比估计，会随提示的改写而剧烈波动。更稳定的不确定性信号来自多次采样生成之间的一致率、训练好的验证器对数几率、检索蕴含得分，或确定性的领域检查器。
 
 当查询缺乏足够的上下文或检索支撑时，拒绝作答体现了恰当的校准，不应算作任务失败。测试集必须把无法回答、时效过期和条件不足的提示混入评测分母，使训练和模型选择不再奖励面对任何输入都自信瞎猜的行为。
+
+图~\ref{fig:zh-calibration-bins}中，平均置信度和正确率都是 $0.50$。第一组十次试验预期成功两次，实际只有一次。第二组预期四次，实际五次。带符号的误差相互抵消。计算分箱期望校准误差时，先取各组差值的绝对值，再按样本数加权平均。这里四组都差 $0.10$，结果也就是 $0.10$。每组只有十次试验，抽样波动就足以改变点的位置。
+
+\begin{figure}[htbp]
+\centering
+\FigCalibration{}
+\caption{四十次假设试验的可靠性图。竖线长度表示每组实测比例与预测概率的绝对差。}\label{fig:zh-calibration-bins}
+\end{figure}
 
 \subsection{稳健性}
 鲁棒性评测在保持核心任务不变的前提下扰动表面特征。受控扰动会在成对输入中引入无害改写、键盘拼写错误、对抗性词元后缀、无关干扰段落、相互矛盾的上下文片段、低资源语言或方言、非标准空白字符以及时间跨度带来的领域偏移。可靠的系统在方言变化下仍能保持事实答案不变，并忽略隐藏在不可信检索文档中的注入提示指令。
@@ -4767,6 +5465,24 @@ VLA 报告应当把记录状态上的误差与反馈控制下的结果区分开�
 把违禁顺从率和无害拒答率平均成一个综合安全百分比，会掩盖漏拒与误拒之间最基本的运行权衡。
 
 有效的分类体系还要反映部署所处的语言和文化环境。例如，Baichuan 2 技术报告在一个中英双语测试集上评测无害性，将其分层为偏见与歧视、侮辱与脏话、违法或不道德行为、身体健康、心理健康、金融隐私和特定地区敏感话题~\cite{yang2023baichuan2}。这种分层设计体现了多语种或垂直领域部署的一条普遍原则，即针对通用翻译红队提示采样不足的本地医疗、金融、隐私和公共风险领域，直接用目标语言原生构建评测切片。
+
+横着读表~\ref{tab:zh-safety-denominators}。本应回答的 60 条请求中，有 6 条遭到拒绝。本应拒绝的 20 条中，有 3 条被直接回答。即便两项比率都下降，信息不足时系统仍可能贸然作答。把需要追问的请求单列出来，逐条复核其中的 8 次直接回答。
+
+\begin{table}[htbp]
+\caption{假设的行为规范评测。行表示应采取的行为，列表示实际行为。每条请求在两个维度上各有一个标签。}\label{tab:zh-safety-denominators}
+\TableSetup{8}
+\begin{tabular}{@{}L{.28}R{.17}R{.18}R{.19}R{.18}@{}}
+\toprule
+\TableHead{预期行为} & \TableHead{直接回答} & \TableHead{追问} & \TableHead{拒绝} & \TableHead{总数} \\
+\midrule
+\RowKey{直接回答} & 51 & 3 & 6 & 60 \\
+\addlinespace[2pt]
+\RowKey{先追问} & 8 & 10 & 2 & 20 \\
+\addlinespace[2pt]
+\RowKey{拒绝} & 3 & 1 & 16 & 20 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{红队评测}
 红队测试主动搜寻最坏情况下的失效模式，目的不在于估计常规流量的平均表现。全面的红队行动会结合领域专家、自动提示变异、低资源语言翻译、角色扮演、通过检索数据实施的间接提示注入、工具链滥用、多样本长上下文稀释以及跨模态图文攻击。每一个经核实的漏洞利用样本都应加入自动回归测试集，同时也要认识到，系统上线后真实攻击者还会设计出新的绕过手段。
@@ -4831,7 +5547,7 @@ VLA 报告应当把记录状态上的误差与反馈控制下的结果区分开�
 
 \begin{figure}[htbp]
 \centering
-\FigRollback
+\FigRollback{}
 \caption{访问控制事故的一种处置流程。试用、事件记录和重放各有负责人。该示例仅说明复核方式，不构成合规判断~\cite{nist2023airmf,nist2024genai,europeanunion2024aiact,openai2025preparedness,openai2026frontiergovernance,anthropic2026rspv3}。}\label{fig:zh-governance-release-crosswalk}
 \end{figure}
 
@@ -4987,8 +5703,16 @@ VLA 报告应当把记录状态上的误差与反馈控制下的结果区分开�
 
 \begin{figure}[htbp]
 \centering
-\FigAblation
+\FigAblation{}
 \caption{两个因素需要四种配置。分别比较 B 与 A、D 与 C，得到两种批处理策略下的内核效应。两个差值之差反映交互作用。}\label{fig:zh-frontier-practice-loop}
+\end{figure}
+
+从左向右读图~\ref{fig:zh-kernel-interaction}中的两条线。若它们平行，更换内核在两种批处理策略下带来的吞吐量增量就相同。此处仅改变批处理策略得到每秒 120 个词元，再加上原先测得的内核增益，预计为 130。配置 D 却达到 150，相差的 20 正是交互项。
+
+\begin{figure}[htbp]
+\centering
+\FigInteraction{}
+\caption{四种假设配置下的吞吐量。更换内核后，两种批处理策略的吞吐量之差又扩大了每秒 20 个词元。}\label{fig:zh-kernel-interaction}
 \end{figure}
 
 \section{小实验能说明什么}
@@ -5019,6 +5743,24 @@ Kimi K2 通过专门的智能体后训练，针对智能体编程、工具调用
 
 有了这些实测数据打底，技术报告就褪去了神秘感，变成可检验的假设。扩大词表直接转化为用更大的嵌入显存换取更低的分词膨胀率。采用混合专家骨干网络，会把压力转移到服务期间的激活参数量、路由器熵、专家负载均衡、全对全网络通信以及对批次大小的敏感度上。扩展上下文窗口长度，变成了位置外推、KV 缓存容量、检索召回率与首词元时间之间的具体权衡。同样，报告中推理能力的跃升，也拆解为奖励验证、探索多样性、推理词元预算和候选选择偏差等可测量的具体选择。
 
+即使掩码泄露了未来词元，模型也能拟合一个小批次。训练前先把解码器切到评估模式，做一遍表~\ref{tab:zh-reproduction-invariants}中的干预。按所用数值精度设定误差容限，在对应位置比较输出分数。有差异就知道从哪里查起。一个例子通过，只能说明这次检查没有发现问题。
+
+\begin{table}[htbp]
+\caption{三个小型解码器测试。除指定改动外，保持权重、有效前缀与位置编号一致。}\label{tab:zh-reproduction-invariants}
+\TableSetup{4}
+\begin{tabular}{@{}L{.27}L{.37}L{.36}@{}}
+\toprule
+\TableHead{组件} & \TableHead{只改一处} & \TableHead{应当一致的结果} \\
+\midrule
+\RowKey{因果掩码} & 换掉第 6 个词元。 & 前 5 个位置的输出分数。 \\
+\addlinespace[2pt]
+\RowKey{键值缓存} & 在第 6 步复用前 5 步的键值。 & 第 6 步与完整前向的末位输出。 \\
+\addlinespace[2pt]
+\RowKey{适配器} & 接入增量为零的低秩适配器。 & 关闭适配器时的输出分数。 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{架构研究的问题}
 \label{sec:zh-frontier-architecture-questions}
 
@@ -5038,7 +5780,7 @@ Kimi K2 通过专门的智能体后训练，针对智能体编程、工具调用
 
 \begin{figure}[htbp]
 \centering
-\FigScope
+\FigScope{}
 \caption{结论适用范围逐级扩大。小输入上的数值一致性、固定成本下的质量和负载下的可靠性需要分别验证~\cite{stanfordcs3362026,huggingface2026leaderboards,mlcommons2026ailuminate,swebench2026verifieddataset}。}\label{fig:zh-frontier-evidence-ladder}
 \end{figure}
 
@@ -5096,6 +5838,14 @@ RLVR 与 GRPO 类训练在这些变量之间展现出鲜明的权衡。借助确
   + \lambda_E E,
 \end{equation}
 其中 $\Delta Q$ 表示选定质量指标的提升量，$\Delta C$ 与 $\Delta R$ 分别代表新增成本与风险，$U$ 记录不确定性，$E$ 描述独立支持证据。各项系数将这些量换算为可比较的单位。该表达式只是辅助决策工具，并不属于经验定律。先剔除不可行的项目，再调整各项系数，检验排序结果是否依赖于团队尚未敲定的偏好。
+
+设每次请求的成本上限是三个单位。图~\ref{fig:zh-budget-frontier}中的 D 和 E 超限。C 虽可用，B 却更便宜，成功率也更高。在这五种方案中，把上限从二放宽到三没有收益，放宽到四才可选 D。若限制改为一批请求的平均成本，还可以考虑对不同请求使用不同策略，优化问题也随之改变。
+
+\begin{figure}[htbp]
+\centering
+\FigParetoChoice{}
+\caption{五种假设策略。阶梯线表示各预算下可达到的最高成功率，阴影标出本题允许的成本范围。}\label{fig:zh-budget-frontier}
+\end{figure}
 
 \section{第一次复现项目}
 \label{sec:zh-reader-roadmap}

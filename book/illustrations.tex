@@ -960,34 +960,1113 @@
   \node[small label] at (8.42,.20) {0};
 \end{bookdiagram}}
 
-% Decorative title-page motif. A triangular visibility pattern opens into a
-% family of interpolating curves. These are shapes, not measured attention.
-\newcommand{\BookMotif}{\par\vspace{11mm}\noindent%
-\begin{tikzpicture}[x=.00985\linewidth,y=.00985\linewidth]
-  \foreach \i in {0,...,10}{
-    \foreach \j in {0,...,10}{
-      \ifnum\j>\i
-        \fill[Rule!58] (1.05+3.07*\j,38.2-3.07*\i) circle[radius=.0019\linewidth];
+% A causal mask and a family of continuous paths. The plate is illustrative.
+% The independent manuscript has its own cover, without a publisher imprint.
+\definecolor{CoverNavy}{HTML}{102C48}
+\definecolor{CoverTeal}{HTML}{064A4B}
+\definecolor{CoverViolet}{HTML}{373260}
+\definecolor{CoverLight}{HTML}{9AE7D9}
+\definecolor{CoverGold}{HTML}{FFC47A}
+\newcommand{\BookCover}[7]{%
+  \thispagestyle{empty}\noindent
+  \begin{tikzpicture}[remember picture,overlay]
+    \begin{scope}[shift={(current page.south west)},x=1bp,y=1bp,
+        every node/.style={inner sep=0pt,outer sep=0pt,anchor=base west,text=Ink}]
+      \node[font=\sffamily\fontsize{16}{18}\selectfont] at (52,726) {#2};
+      \node[anchor=base east,font=\sffamily\fontsize{11}{14}\selectfont,text=Slate] at (560,726) {#3};
+      \draw[#1,line width=.8bp] (52,704)--(560,704);
+      \draw[draw=Rust,line width=2.8bp] (52,704)--(87,704);
+      \node[anchor=west,text width=515bp,align=flush left,text=#1] at (50,553) {\linespread{1}#4\par};
+      \node[text=Sea] at (52,406) {#5};
+      \begin{scope}[shift={(52,112)}]
+        \clip (0,0) rectangle (508,257);
+        \fill[#1] (0,0) rectangle (508,257);
+        \foreach \i in {0,...,13}{
+          \pgfmathtruncatemacro{\tone}{95-5*\i}
+          \foreach \j in {0,...,13}{
+            \ifnum\j>\i
+              \fill[CoverLight!55!#1] (34+13*\j,213-13*\i) circle[radius=.82bp];
+            \else
+              \ifnum\i=\j
+                \fill[CoverGold] (29.5+13*\j,208.5-13*\i) rectangle +(9,9);
+              \else
+                \fill[CoverLight!\tone!#1] (29.5+13*\j,208.5-13*\i) rectangle +(9,9);
+              \fi
+            \fi
+          }
+        }
+        \foreach \j in {0,...,36}{
+          \pgfmathsetmacro{\u}{\j/36}
+          \pgfmathtruncatemacro{\tone}{100*\u}
+          \draw[CoverLight!\tone!white,line width=.78bp]
+            (220,41+4.85*\j) .. controls (271,41+4.85*\j) and (292,326-351*\u) ..
+            (360,202-157*\u) .. controls (421,90.8+17*\u) and (442,-58+422*\u) ..
+            (538,144-33*\u);
+        }
+        \draw[CoverGold,line width=2bp]
+          (220,49) .. controls (277,49) and (299,223) .. (366,195)
+          .. controls (421,172) and (460,112) .. (534,113);
+      \end{scope}
+      \node[font=\sffamily\fontsize{11.7}{14}\selectfont,text=Slate] at (52,62) {#6};
+      \node[anchor=base east,font=\sffamily\bfseries\fontsize{12}{14}\selectfont,text=#1] at (560,62) {#7};
+    \end{scope}
+  \end{tikzpicture}\par}
+
+% The figures below use a common twelve-unit drawing area. Color is redundant
+% with direct labels, boundary lines or shape, including in monochrome prints.
+\definecolor{Indigo}{HTML}{4D5598}
+\definecolor{Aqua}{HTML}{20988C}
+\definecolor{Amber}{HTML}{C76C25}
+\definecolor{Cloud}{HTML}{F2F6FA}
+\definecolor{Lavender}{HTML}{E9EAF7}
+\tikzset{
+  field/.style={rounded corners=3pt,fill=Cloud,draw=none},
+  axis/.style={draw=Slate,line width=.55pt},
+  trace/.style={draw=Sea,line width=1.3pt},
+  ghost/.style={draw=Indigo,densely dashed,line width=1pt},
+  formula/.style={font=\DiagramFont,text=Ink},
+  pointmark/.style={circle,draw=white,fill=Sea,line width=.65pt,inner sep=2pt},
+  annot/.style={font=\DiagramSmall,text=Slate,align=left,anchor=west},
+  highlight/.style={font=\DiagramFont\bfseries,text=Sea},
+  caption label/.style={font=\DiagramSmall,text=Ink},
+  leader/.style={draw=Slate,line width=.5pt,shorten >=1pt}
+}
+
+% 1. A probability tree and the compute constraint.
+\newcommand{\FigPrefixTree}{%
+\begin{bookdiagram}
+  \foreach \x/\l in {.08/{\Lab{Prefix}{前缀}},3.64/{\Lab{First draw}{首次选择}},7.47/{\Lab{Second draw}{再次选择}},10.63/{\Lab{Joint}{联合概率}}}
+    \node[title tag] at (\x,5.39) {\l};
+  \draw[hair] (0,5.03)--(11.98,5.03);
+  \foreach \y/\t/\col in {3.71/A/Indigo,1.34/B/Sea}{
+    \draw[\col,line width=1.1pt] (.56,2.52)..controls (2.6,2.52) and (2.6,\y)..(4.31,\y);
+    \fill[\col] (4.38,\y) circle[radius=.018\linewidth];
+    \node[text=white,key label] at (4.38,\y) {\t};
+  }
+  \node[caption label,above] at (2.28,3.32) {0.60};
+  \node[caption label,below] at (2.28,1.73) {0.40};
+  \node[circle,fill=Ink,inner sep=3pt,text=white] at (.56,2.52) {$x$};
+  \foreach \y/\yy/\a/\p/\val/\c in {
+    3.71/4.33/C/0.50/0.30/Indigo,3.71/3.09/D/0.50/0.30/Indigo,
+    1.34/1.96/C/0.90/0.36/Sea,1.34/.72/D/0.10/0.04/Sea}{
+    \draw[draw=\c,line width=.85pt] (4.63,\y)..controls(6.1,\y) and (6.6,\yy)..(8.19,\yy);
+    \node[caption label,text=\c,fill=white] at (6.45,{\y*.32+\yy*.68}) {\p};
+    \node[key label,text=\c] at (8.47,\yy) {\a};
+    \fill[\c!77] (9.07,\yy-.16) rectangle +(4.3*\val,.32);
+    \node[anchor=east,key label,text=\c] at (11.86,\yy) {\val};
+  }
+  \draw[Rust,line width=.85pt,rounded corners=2pt] (8.10,1.60) rectangle (11.99,2.32);
+\end{bookdiagram}}
+
+\newcommand{\FigComputeFrontier}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.17) {\Lab{Training tokens (billions)}{训练词元数（十亿）}};
+  \node[key label,anchor=east] at (11.94,5.17) {$6ND=4.8\times10^{20}$};
+  \draw[axis] (1.04,4.66)|-(11.68,.67);
+  \foreach \x in {1,2,4,8}{
+    \draw[guide] (1.04+1.225*\x,.67)--(1.04+1.225*\x,{.67+3.68/\x});
+    \node[small label] at (1.04+1.225*\x,.35) {\x};
+  }
+  \foreach \d in {10,20,40,80}{
+    \node[small label,anchor=east] at (.93,.67+.046*\d) {\d};
+    \draw[guide] (1.04,.67+.046*\d)--({1.04+98/\d},.67+.046*\d);
+  }
+  \draw[trace] plot[domain=1:8,samples=70,variable=\k] ({1.04+1.225*\k},{.67+3.68/\k});
+  \foreach \x/\d in {1/80,2/40,4/20,8/10}{
+    \node[pointmark] at (1.04+1.225*\x,.67+.046*\d) {};
+    \node[small label,anchor=south west] at (1.13+1.225*\x,.73+.046*\d) {$(\x,\d)$};
+  }
+  \node[small label] at (6.4,-.15) {\Lab{Parameters (billions)}{参数量（十亿）}};
+  \node[annot,text=Indigo] at (6.55,3.80) {\Lab{Double the weights,\\halve the tokens.}{参数翻倍，词元量减半。}};
+  \draw[draw=Indigo,-Latex] (6.61,3.1)..controls(6.15,3.1)and(5.75,2.62)..(5.82,1.96);
+\end{bookdiagram}}
+
+% 2. Size-biased sampling and document identity across splits.
+\newcommand{\FigCorpusShares}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,4.75) {\Lab{One corpus, two units of sampling}{同一批文档，两种计数单位}};
+  \draw[hair] (0,4.38)--(11.97,4.38);
+  \foreach \y/\cut/\l/\a/\b in {3.42/4.30/{\Lab{Documents}{按篇数}}/50/50,1.77/.86/{\Lab{Tokens}{按词元数}}/10/90}{
+    \node[anchor=west] at (.05,\y) {\l};
+    \fill[Ink] (3.19,\y-.44) rectangle +(\cut,.88);
+    \fill[Sea!78] (3.19+\cut,\y-.44) rectangle (11.79,\y+.44);
+    \node[caption label,text=white] at (3.19+.50*\cut,\y) {\a\%};
+    \node[key label,text=white] at (7.49+.50*\cut,\y) {\b\%};
+  }
+  \fill[Ink] (.14,.27) rectangle +(.32,.32);
+  \node[annot] at (.61,.43) {\Lab{Short documents, 100 tokens each}{短文档，每篇 100 个词元}};
+  \fill[Sea!78] (6.31,.27) rectangle +(.32,.32);
+  \node[annot] at (6.77,.43) {\Lab{Long documents, 900 tokens each}{长文档，每篇 900 个词元}};
+\end{bookdiagram}}
+
+\newcommand{\FigLineage}{%
+\begin{bookdiagram}
+  \foreach \x/\tx in {.05/{\Lab{Files}{原始文件}},4.45/{\Lab{Document families}{按来源分组}},9.15/{\Lab{Final split}{最终切分}}}
+    \node[title tag] at (\x,5.06) {\tx};
+  \draw[hair] (0,4.69)--(3.96,4.69) (4.45,4.69)--(8.63,4.69) (9.16,4.69)--(12,4.69);
+  \foreach \y/\tag/\kind/\col/\dst in {4.04/A/{HTML}/Sea/3.1,3.08/B/{PDF}/Sea/3.1,2.12/C/{\Lab{Translation}{译本}}/Sea/3.1,.71/D/{HTML}/Indigo/.71}{
+    \fill[\col!13] (.12,\y-.38) rectangle +(.68,.76);
+    \draw[\col,line width=.55pt] (.21,\y+.18)--+(.42,0) (.21,\y)--+(.42,0) (.21,\y-.18)--+(.26,0);
+    \node[anchor=west,text=\col] at (.94,\y) {\textbf{\tag}\quad \kind};
+    \draw[draw=\col,line width=.8pt] (3.76,\y)..controls(4.39,\y)and(4.5,\dst)..(5.16,\dst);
+  }
+  \foreach \y/\i/\lab/\col in {3.10/1/{\Lab{Train}{训练集}}/Sea,.71/2/{\Lab{Test}{测试集}}/Indigo}{
+    \node[circle,fill=\col,text=white,minimum size=5.7mm] at (5.45,\y) {\i};
+    \node[anchor=west] at (5.95,\y) {\Lab{Manual}{手册} \i};
+    \draw[flow,draw=\col] (8.15,\y)--(9.44,\y);
+    \node[anchor=west,key label,text=\col] at (9.66,\y) {\lab};
+  }
+  \draw[guide] (4.48,1.49)--(12,1.49);
+  \node[annot] at (6.04,2.43) {A, B, C};
+\end{bookdiagram}}
+
+% 3. Online softmax, blockwise attention, and invariance to an additive shift.
+\newcommand{\FigAttentionRow}{%
+\begin{bookdiagram}
+  \node[title tag] at (.02,5.31) {\Lab{One query, three keys}{一个查询和三个键}};
+  \node[title tag] at (7.77,5.31) {\Lab{Weighted sum}{加权求和}};
+  \draw[hair] (0,4.95)--(7.32,4.95) (7.76,4.95)--(12,4.95);
+  \foreach \x/\s/\w/\v in {2.94/0/{1/3}/1,4.65/{\ln 2}/{2/3}/4,6.36/{\ln 4}/0/100}{
+    \node[caption label] at (\x,4.26) {$\s$};
+    \node[caption label] at (\x,.76) {$\v$};
+    \node[key label] at (\x,1.59) {$\w$};
+  }
+  \foreach \y/\l in {4.26/{\Lab{Score}{分数}},1.59/{\Lab{Weight}{权重}},.76/{\Lab{Value}{值}}}
+    \node[anchor=west] at (.05,\y) {\l};
+  \draw[hair] (2.23,2.10)--(7.09,2.10);
+  \fill[Sea] (2.52,2.1) rectangle +(.84,.75);
+  \fill[Sea] (4.23,2.1) rectangle +(.84,1.50);
+  \draw[Rust,dashed] (5.94,2.10) rectangle +(.84,1.50);
+  \draw[Rust,line width=.9pt] (5.94,2.10)--(6.78,3.60) (5.94,3.60)--(6.78,2.10);
+  \node[text=Rust,small label] at (6.36,.18) {\Lab{Hidden}{不可见}};
+  \fill[field] (7.75,.43) rectangle (11.96,4.61);
+  \node[key label,text=Sea] at (9.84,3.92) {\Lab{Mask first}{先掩码}};
+  \node at (9.84,3.13) {$(1+2\cdot4)/3=3$};
+  \draw[hair] (8.08,2.52)--(11.67,2.52);
+  \node[key label,text=Rust] at (9.84,1.91) {\Lab{Mask too late}{先归一化再置零}};
+  \node at (9.84,1.11) {$(1+2\cdot4)/7=9/7$};
+\end{bookdiagram}}
+
+\newcommand{\FigTiledSum}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.14) {\Lab{Previous block}{前一块}};
+  \node[title tag] at (4.36,5.14) {\Lab{New block}{新的一块}};
+  \node[title tag] at (8.66,5.14) {\Lab{Merged state}{合并后的状态}};
+  \foreach \x in {0,4.33,8.66}\draw[hair] (\x,4.74)--+ (3.32,0);
+  \foreach \x/\mx/\ds/\vs/\cc/\ls in {0/{0}/{2}/{6}/Indigo/{1,1},4.33/{\ln 2}/{1}/{9}/Sea/{2},8.66/{\ln 2}/{2}/{12}/Ink/{1,1,2}}{
+    \fill[\cc!9] (\x,.87) rectangle +(3.32,3.55);
+    \node[small label,text=\cc] at (\x+1.66,3.95) {$e^s=(\ls)$};
+    \node at (\x+1.66,3.13) {$m=\mx$};
+    \node at (\x+1.66,2.34) {$D=\ds$};
+    \node[key label,text=\cc] at (\x+1.66,1.55) {$N=\vs$};
+  }
+  \node at (3.82,2.67) {$+$};
+  \draw[flow] (7.82,2.67)--(8.48,2.67);
+  \node[annot] at (0,.24) {\Lab{Old block rescaled by}{旧块的缩放系数为} $e^{0-\ln 2}=1/2$};
+  \node[anchor=east,text=Sea] at (11.98,.24) {$N/D=6$};
+\end{bookdiagram}}
+
+\newcommand{\FigCenterScale}{%
+\begin{bookdiagram}
+  \foreach \x/\title in {0/{\Lab{Input}{输入}},4.17/LayerNorm,8.34/RMSNorm}{
+    \node[title tag] at (\x,4.77) {\title};
+    \draw[hair] (\x,4.39)--+ (3.64,0);
+    \draw[axis] (\x+.36,.81)--+ (3.13,0);
+    \draw[axis] (\x+.36,.81)--+(0,3.12);
+  }
+  \foreach \dx/\dy/\tag/\col in {1/2/{(1,2)}/Indigo,2/3/{(2,3)}/Sea}{
+    \draw[flow,draw=\col] (.36,.81)--(.36+.92*\dx,.81+.92*\dy);
+    \node[anchor=west,small label,text=\col] at (.37+.92*\dx,.81+.92*\dy) {$\tag$};
+  }
+  \node[small label] at (1.87,.28) {$y=x+(1,1)$};
+  \fill[white] (4.55,.75) rectangle (7.72,4.16);
+  \draw[axis] (4.62,2.12)--(7.59,2.12) (6.12,.79)--(6.12,3.91);
+  \draw[flow,draw=Sea,line width=1.35pt] (6.12,2.12)--(4.97,3.27);
+  \node[small label,anchor=west] at (5.02,3.61) {$(-1,1)$};
+  \node[small label] at (6.05,.27) {\Lab{Same output}{输出重合}};
+  \draw[draw=Rule] (11.30,.81) arc[start angle=0,end angle=90,radius=2.60];
+  \draw[flow,draw=Indigo] (8.70,.81)--(9.863,3.136);
+  \draw[flow,draw=Sea] (8.70,.81)--(10.142,2.973);
+  \node[small label] at (10.29,.27) {\Lab{Same length}{长度相同}};
+\end{bookdiagram}}
+
+% 4. Tied embeddings and a temperature sweep.
+\newcommand{\FigTiedRows}{%
+\begin{bookdiagram}
+  \node[title tag] at (.02,5.23) {\Lab{One row on input}{输入查一行}};
+  \node[title tag] at (4.39,5.23) {\Lab{Same weights}{共用权重}};
+  \node[title tag] at (8.50,5.23) {\Lab{All rows on output}{输出用全部行}};
+  \draw[hair] (.1,4.87)--(3.86,4.87) (4.43,4.87)--(7.78,4.87) (8.48,4.87)--(11.97,4.87);
+  \foreach \i in {1,...,5}{
+    \foreach \j in {1,...,4}{
+      \pgfmathtruncatemacro{\a}{15+mod(19*\j+7*\i,51)}
+      \ifnum\i=3 \fill[Sea!\a!Ink] (3.99+.70*\j,4.60-.74*\i) rectangle +(.64,.67);
+      \else \fill[Indigo!\a] (3.99+.70*\j,4.60-.74*\i) rectangle +(.64,.67);\fi
+    }
+    \node[small label] at (4.27,4.94-.74*\i) {\i};
+  }
+  \draw[draw=Sea,line width=1.1pt] (4.60,2.30) rectangle (7.55,3.13);
+  \node[above] at (1.65,3.18) {\Lab{Token ID}{词元编号} $3$};
+  \draw[branch] (3.94,2.72)--(2.83,2.72);
+  \foreach \i in {1,...,4}{
+    \pgfmathtruncatemacro{\a}{15+mod(19*\i+21,51)}
+    \fill[Sea!\a!Ink] (-.22+.60*\i,2.44) rectangle +(.55,.56);
+  }
+  \node[small label] at (1.62,1.85) {$E_{3,:}$};
+  \foreach \i/\l in {1/.85,2/.35,3/1.75,4/1.25,5/.60}{
+    \draw[guide] (7.54,4.94-.74*\i)--(8.72,4.94-.74*\i);
+    \ifnum\i=3 \fill[Sea] (8.72,4.76-.74*\i) rectangle +(\l,.36);\else
+      \fill[Indigo!68] (8.72,4.76-.74*\i) rectangle +(\l,.36);\fi
+    \node[small label,anchor=west] at (10.7,4.94-.74*\i) {$z_{\i}$};
+  }
+  \node[small label] at (6.1,.24) {$E:\ 5\times4$};
+  \node[small label] at (10,.24) {$z=Eh$};
+\end{bookdiagram}}
+
+\newcommand{\FigHeat}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.12) {\Lab{Probability of A}{选择 A 的概率}};
+  \node[anchor=east] at (11.95,5.12) {$z_A-z_B=\ln 4$};
+  \draw[axis] (1.13,4.51)|-(11.8,.72);
+  \foreach \level/\y in {0.5/.88,0.75/2.62,1/4.36}{
+    \node[small label,anchor=east] at (1.01,\y) {\level};
+    \draw[guide] (1.16,\y)--(11.72,\y);
+  }
+  \draw[trace] plot[domain=.25:4,samples=90,variable=\k]
+     ({1.24+2.52*\k},{.88+6.96*(1/(1+exp(-ln(4)/\k))-.5)});
+  \foreach \x/\rate in {0.5/0.941,1/0.800,2/0.667,4/0.586}{
+    \draw[guide] (1.24+2.52*\x,.72)--+(0,{.16+6.96*(\rate-.5)});
+    \node[pointmark] at (1.24+2.52*\x,{.88+6.96*(\rate-.5)}) {};
+    \node[small label] at (1.24+2.52*\x,.36) {\x};
+    \node[small label,anchor=south west] at (1.28+2.52*\x,{.96+6.96*(\rate-.5)}) {\rate};
+  }
+  \node[small label] at (6.28,-.19) {\Lab{Temperature}{温度} $\tau$};
+  \node[anchor=west,text=Indigo] at (6.33,3.92) {$p_A=1/(1+4^{-1/\tau})$};
+\end{bookdiagram}}
+
+% 5. Channel gating, frequency and sparse expert load.
+\newcommand{\FigGateValues}{%
+\begin{bookdiagram}
+  \foreach \x/\name in {0/{\Lab{Candidate}{候选特征}},4.57/{\Lab{Gate after SiLU}{激活后的门值}},9.13/{\Lab{Product}{逐元素乘积}}}{
+    \node[title tag] at (\x,4.82) {\name};
+    \draw[hair] (\x,4.43)--+(2.84,0);
+  }
+  \foreach \y/\a/\b/\v/\c in {3.84/3/0/0/Mist,2.77/2/1/2/Sea,1.70/{-4}/{0.5}/{-2}/Rust,.63/1/2/2/Sea}{
+    \fill[Cloud] (.09,\y-.40) rectangle +(2.7,.8);
+    \node at (1.44,\y) {$\a$};
+    \node[small label] at (3.6,\y) {$\times$};
+    \fill[Indigo!13] (4.63,\y-.40) rectangle +(2.70,.8);
+    \node at (5.98,\y) {$\b$};
+    \node[small label] at (8.17,\y) {$=$};
+    \fill[\c] (9.19,\y-.40) rectangle +(2.7,.8);
+    \node[key label,text=\ifdim\y pt>3.5pt Ink\else white\fi] at (10.54,\y) {$\v$};
+  }
+
+\end{bookdiagram}}
+
+\newcommand{\FigRotaryBands}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,4.96) {\Lab{One coordinate of a rotary pair}{旋转坐标对中的一个分量}};
+  \draw[hair] (0,4.59)--(12,4.59);
+  \foreach \k in {0,4,8,12,16}{
+    \draw[guide] (2.20+.57*\k,.55)--+(0,3.61);
+    \node[small label] at (2.20+.57*\k,.25) {\k};
+  }
+  \foreach \y/\n/\col in {3.43/4/Indigo,1.55/16/Sea}{
+    \draw[axis] (2.20,\y)--+(9.12,0);
+    \node[anchor=west] at (0,\y) {$\lambda=\n$};
+    \draw[draw=\col,line width=1.1pt] plot[domain=0:16,samples=100,variable=\k]
+       ({2.20+.57*\k},{\y+.68*cos(360*\k/\n)});
+    \foreach \k in {0,4,8,12,16}
+      \node[pointmark,inner sep=1.6pt,fill=\col] at (2.20+.57*\k,{\y+.68*cos(360*\k/\n)}) {};
+  }
+  \node[small label] at (6.65,-.23) {\Lab{Relative offset in tokens}{相对位移，单位为词元}};
+\end{bookdiagram}}
+
+\newcommand{\FigRouting}{%
+\begin{bookdiagram}
+  \node[title tag] at (.08,5.13) {\Lab{Two experts per token}{每个词元选择两名专家}};
+  \node[title tag] at (6.80,5.13) {\Lab{Assignments per expert}{各专家的任务数}};
+  \draw[hair] (.10,4.77)--(6.14,4.77) (6.83,4.77)--(11.92,4.77);
+  \foreach \j in {1,...,6}\node[small label] at (1+.76*\j,4.32) {$x_{\j}$};
+  \foreach \i/\lab/\ct/\col in {1/A/5/Rust,2/B/3/Sea,3/C/3/Sea,4/D/1/Sea}{
+    \node[key label] at (.59,4.44-.91*\i) {\lab};
+    \foreach \j in {1,...,6}
+      \fill[Mist] (.66+.76*\j,4.09-.91*\i) rectangle +(.68,.70);
+    \fill[\col] (7,4.20-.91*\i) rectangle +(.81*\ct,.46);
+    \node[anchor=west,text=\col] at (7.11+.81*\ct,4.43-.91*\i) {\ct};
+  }
+  \foreach \i/\j in {1/1,1/2,1/3,1/5,1/6,2/1,2/3,2/4,3/2,3/4,3/5,4/6}{
+    \ifnum\i=1\colorlet{slot}{Rust}\else\colorlet{slot}{Sea}\fi
+    \fill[slot] (.66+.76*\j,4.09-.91*\i) rectangle +(.68,.70);
+  }
+  \draw[dashed,Ink] (9.43,.31)--(9.43,3.93);
+  \node[small label] at (9.43,4.33) {\Lab{Mean}{均值} $=3$};
+\end{bookdiagram}}
+
+% 6. Moment tracking and restart diagnostics.
+\newcommand{\FigMoments}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.07) {\Lab{One gradient spike}{一次梯度脉冲}};
+  \node[anchor=east,small label] at (11.86,5.07) {$g=(0,1,0,0,0,0)$};
+  \draw[axis] (1.25,4.54)|-(11.65,.75);
+  \foreach \h in {0,0.25,0.5}{
+    \draw[guide] (1.26,.75+6.8*\h)--(11.56,.75+6.8*\h);
+    \node[small label,anchor=east] at (1.13,.75+6.8*\h) {\h};
+  }
+  \draw[trace] (1.65,.75)--(3.48,4.15)--(5.31,2.45)--(7.14,1.60)--(8.97,1.175)--(10.80,.9625);
+  \draw[ghost] (1.65,.75)--(3.48,2.11)--(5.31,1.838)--(7.14,1.6204)--(8.97,1.4463)--(10.80,1.3071);
+  \foreach \k/\a/\b in {1/0/0,2/.5/.2,3/.25/.16,4/.125/.128,5/.0625/.1024,6/.03125/.08192}{
+    \node[small label] at (-.18+1.83*\k,.32) {\k};
+    \node[pointmark] at (-.18+1.83*\k,.75+6.8*\a) {};
+    \fill[Indigo] (-.27+1.83*\k,.66+6.8*\b) rectangle +(.18,.18);
+  }
+  \draw[trace] (7.03,3.79)--+(.75,0);
+  \draw[ghost] (7.03,3.09)--+(.75,0);
+  \node[annot] at (7.88,3.79) {$m_t\quad\beta_1=0.5$};
+  \node[annot] at (7.88,3.09) {$v_t\quad\beta_2=0.8$};
+  \node[small label] at (6.44,-.18) {\Lab{Update number}{更新步数}};
+\end{bookdiagram}}
+
+\newcommand{\FigRestart}{%
+\begin{bookdiagram}
+  \node[title tag] at (.03,5.08) {\Lab{Record IDs after restart}{恢复训练后的记录编号}};
+  \node[small label,anchor=east] at (11.97,5.08) {\Lab{Save after record C}{读完 C 后保存}};
+  \draw[hair] (0,4.73)--(12,4.73);
+  \foreach \y/\txt/\firstid in {3.90/{\Lab{Reference}{连续运行}}/4,2.57/{\Lab{Repeated}{重读}}/3,1.24/{\Lab{Skipped}{漏读}}/5}{
+    \node[anchor=west] at (0,\y) {\txt};
+    \foreach \j/\name in {0/A,1/B,2/C}{
+      \fill[Mist] (2.70+1.43*\j,\y-.42) rectangle +(1.31,.84);
+      \node at (3.35+1.43*\j,\y) {\name};
+    }
+    \foreach \j in {0,1,2}{
+      \pgfmathtruncatemacro{\numid}{\firstid+\j}
+      \ifnum\firstid=4\colorlet{rec}{Sea}\else\colorlet{rec}{Rust}\fi
+      \fill[rec!12] (7.36+1.43*\j,\y-.42) rectangle +(1.31,.84);
+      \node[key label,text=rec] at (8.015+1.43*\j,\y)
+        {\ifcase\numid\or A\or B\or C\or D\or E\or F\or G\fi};
+    }
+  }
+  \draw[draw=Indigo,densely dashed,line width=1pt] (7.125,.59)--(7.125,4.53);
+  \node[small label] at (7.125,.20) {\Lab{Saved cursor}{保存的游标}};
+\end{bookdiagram}}
+
+% 7. Partition by ownership, by matrix dimension and by activation lifetime.
+\newcommand{\FigShardOwnership}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.29) {\Lab{One worker out of four}{四个进程中的一个}};
+  \node[anchor=east,small label] at (11.95,5.29) {\Lab{Bytes per global parameter}{每个全局参数的本地字节数}};
+  \draw[hair] (.06,4.90)--(11.96,4.90);
+  \foreach \x/\l in {3.20/{\Lab{Weights}{权重}},5.68/{\Lab{Gradients}{梯度}},8.17/{\Lab{Moments}{矩估计}},10.99/{\Lab{Total}{合计}}}
+    \node[small label] at (\x,4.49) {\l};
+  \foreach \row/\lab/\sz in {0/DDP/12,1/{ZeRO 1}/6,2/{ZeRO 2}/4.5,3/{ZeRO 3}/3}{
+    \node[anchor=west] at (.06,3.79-.89*\row) {\lab};
+    \node[key label,text=Sea] at (10.99,3.79-.89*\row) {\sz};
+    \foreach \col/\firststage in {0/3,1/2,2/1}{
+      \foreach \sh in {0,...,3}{
+        \pgfmathtruncatemacro{\localpart}{(\row<\firststage)||(\sh==0)}
+        \ifnum\localpart=1\colorlet{chunk}{Sea}\else\colorlet{chunk}{Mist}\fi
+        \fill[chunk] (2.22+2.48*\col+.50*\sh,3.53-.89*\row) rectangle +(.44,.52);
+      }
+    }
+  }
+  \fill[Sea] (.17,.16) rectangle +(.35,.33);
+  \node[annot] at (.69,.32) {\Lab{Resident shard}{本地持有的分片}};
+  \fill[Mist] (6.02,.16) rectangle +(.35,.33);
+  \node[annot] at (6.51,.32) {\Lab{Owned by another worker}{由其他进程持有的分片}};
+\end{bookdiagram}}
+
+\newcommand{\FigTensorSplit}{%
+\begin{bookdiagram}
+  \node[title tag] at (.02,5.46) {\Lab{Split output features}{切分输出特征}};
+  \node[title tag] at (6.34,5.46) {\Lab{Split input features}{切分输入特征}};
+  \draw[hair] (.05,5.07)--(5.64,5.07) (6.42,5.07)--(11.99,5.07);
+  \foreach \i in {0,...,3}{
+    \foreach \j in {0,...,3}{
+      \ifnum\i<2\colorlet{v}{Indigo}\else\colorlet{v}{Sea}\fi
+      \ifnum\j<2\colorlet{h}{Sea}\else\colorlet{h}{Indigo}\fi
+      \fill[v] (2.46+.56*\i,2.19+.56*\j) rectangle +(.514,.51);
+      \fill[h] (8.85+.56*\i,2.19+.56*\j) rectangle +(.514,.51);
+    }
+    \ifnum\i<2\colorlet{vr}{Indigo}\else\colorlet{vr}{Sea}\fi
+    \fill[Ink!70] (.02+.43*\i,3.04) rectangle +(.39,.49);
+    \fill[vr] (6.42+.43*\i,3.04) rectangle +(.39,.49);
+    \fill[vr] (2.46+.56*\i,.96) rectangle +(.514,.49);
+    \fill[Ink!70] (8.85+.56*\i,.96) rectangle +(.514,.49);
+  }
+  \node at (2.05,3.30) {$\times$};
+  \node at (8.46,3.30) {$\times$};
+  \draw[flow] (3.55,2.02)--(3.55,1.54);
+  \draw[flow] (9.94,2.02)--(9.94,1.54);
+  \node[small label,anchor=west] at (.17,1.21) {\Lab{Join}{拼接}};
+  \node[small label,anchor=west] at (6.50,1.21) {\Lab{Sum}{求和}};
+  \node[formula] at (2.86,.24) {$y=[xW_1,\ xW_2]$};
+  \node[formula] at (9.16,.24) {$y=x_1W_1+x_2W_2$};
+\end{bookdiagram}}
+
+\newcommand{\FigRecompute}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,4.66) {\Lab{Forward activations}{前向激活值}};
+  \node[small label,anchor=east] at (11.93,4.66) {\Lab{A chain of six blocks}{六个顺序连接的计算块}};
+  \draw[hair] (0,4.25)--(11.95,4.25);
+  \foreach \j in {0,...,6}{
+    \node[small label] at (3.16+1.31*\j,3.82) {$x_{\j}$};
+    \foreach \y in {3.09,1.84}{
+      \ifnum\j<6\draw[flow] (3.58+1.31*\j,\y)--+(.46,0);\fi
+      \fill[Sea] (2.80+1.31*\j,\y-.32) rectangle +(.72,.64);
+    }
+  }
+  \foreach \j in {1,2,4,5}
+    \draw[draw=Indigo,dashed,fill=white] (2.80+1.31*\j,1.52) rectangle +(.72,.64);
+  \node[anchor=west] at (0,3.09) {\Lab{Save all}{全部保存}};
+  \node[anchor=west] at (0,1.84) {\Lab{Every third}{每三层保存}};
+  \draw[check] (7.09,1.36)--(7.09,.96)--(9.71,.96)--(9.71,1.36);
+  \node[small label,text=Rust] at (8.40,.47) {\Lab{Rebuild from}{重新计算所需起点} $x_3$};
+  \node[small label,anchor=west] at (.04,.47) {\Lab{Dashed = discarded}{虚线表示未保存}};
+\end{bookdiagram}}
+
+% 8. Decoding timelines, conditional prefix reuse and quantization.
+\newcommand{\FigServiceMix}{%
+\begin{bookdiagram}
+  \node[title tag] at (.03,5.15) {\Lab{One device, two waiting requests}{同一设备上等待的两个请求}};
+  \draw[hair] (0,4.79)--(12,4.79);
+  \foreach \i/\a/\l in {0/12/{\Lab{B first}{先处理 B}},1/4/{\Lab{Split B}{拆分 B}},2/0/{\Lab{A first}{先处理 A}}}{
+    \node[anchor=west] at (0,4-.99*\i) {\l};
+    \fill[Indigo!80] (2.74,3.67-.99*\i) rectangle +(8.82,.66);
+    \fill[Sea] (2.74+.63*\a,3.67-.99*\i) rectangle +(1.26,.66);
+    \node[key label,text=white] at (3.37+.63*\a,4-.99*\i) {A};
+    \draw[Rust,line width=1.1pt] (4+.63*\a,3.60-.99*\i)--+(0,.80);
+  }
+  \draw[axis] (2.74,1.41)--(11.56,1.41);
+  \foreach \x in {0,2,4,6,8,10,12,14}
+    \node[small label] at (2.74+.63*\x,1.09) {\x};
+  \fill[Sea] (.13,.20) rectangle +(.3,.30);
+  \node[annot] at (.60,.35) {\Lab{Decode A}{A 解码}};
+  \fill[Indigo!80] (4.12,.20) rectangle +(.30,.30);
+  \node[annot] at (4.59,.35) {\Lab{Prefill B}{B 预填充}};
+  \node[small label,anchor=east] at (11.8,.35) {\Lab{Time (ms)}{时间（毫秒）}};
+\end{bookdiagram}}
+
+\newcommand{\FigPrefixCache}{%
+\begin{bookdiagram}
+  \node[title tag] at (.02,4.99) {\Lab{Shared prefix}{共用前缀}};
+  \node[title tag] at (5.17,4.99) {\Lab{First change}{首个差异}};
+  \node[title tag] at (8.87,4.99) {\Lab{Same suffix}{相同后缀}};
+  \draw[hair] (0,4.62)--(4.32,4.62) (5.19,4.62)--(8,4.62) (8.91,4.62)--(11.98,4.62);
+  \foreach \x/\lab in {.92/P,2.95/Q}{
+    \fill[Sea] (\x-.80,2.07) rectangle +(1.60,.87);
+    \node[text=white,key label] at (\x,2.505) {\lab};
+  }
+  \draw[flow] (1.80,2.50)--(2.10,2.50);
+  \foreach \y/\var/\c/\a in {3.68/A/Indigo/1,1.34/B/Rust/2}{
+    \draw[flow,draw=\c] (3.81,2.50)..controls(4.57,2.50)and(4.86,\y)..(5.43,\y);
+    \node[block,draw=\c,fill=\c!9,minimum width=.16\linewidth] (picked\a) at (6.52,\y) {\var};
+    \draw[flow,draw=\c] (picked\a.east)--(8.80,\y);
+    \fill[\c!11] (8.92,\y-.45) rectangle +(2.86,.90);
+    \node[text=\c] at (10.35,\y) {$S\quad K_{\a}, V_{\a}$};
+  }
+  \node[small label,text=Sea] at (2.06,1.67) {\Lab{Reuse both blocks}{两块都可复用}};
+  \node[key label] at (10.32,2.51) {$\not\equiv$};
+  \node[small label] at (6.01,.28) {\Lab{A repeated string need not have the same hidden state.}{同一段文字出现在不同前文后，隐藏状态可能不同。}};
+\end{bookdiagram}}
+
+\newcommand{\FigQuantSteps}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.07) {\Lab{Rounding with a fixed scale}{固定尺度下的舍入}};
+  \node[small label,anchor=east] at (11.93,5.07) {$\hat w=0.5\,\mathrm{round}(w/0.5)$};
+  \draw[axis] (1,.70)--(7.53,.70) (1,.70)--(1,4.51);
+  \draw[guide] (1,.95)--(7.24,4.29);
+  \foreach \i/\v in {0/{-1},1/{-0.5},2/0,3/0.5,4/1}{
+    \node[small label,anchor=east] at (.9,.95+.835*\i) {$\v$};
+    \node[small label] at (1+1.56*\i,.34) {$\v$};
+    \draw[trace] ({max(1,.22+1.56*\i)},.95+.835*\i)--({min(7.24,1.78+1.56*\i)},.95+.835*\i);
+    \ifnum\i<4\draw[hair,dashed] (1.78+1.56*\i,.95+.835*\i)--+(0,.835);\fi
+  }
+  \node[small label] at (7.69,.35) {$w$};
+  \node[small label] at (.31,4.46) {$\hat w$};
+  \draw[Rust,line width=1.1pt] (6.304,3.454)--(6.304,3.789);
+  \node[pointmark,fill=Rust] at (6.304,3.454) {};
+  \draw[leader] (6.42,3.46)--(7.80,3.46);
+  \node[annot] at (8.04,3.95) {\Lab{Example}{算例}};
+  \node[anchor=west] at (8.04,3.34) {$w=0.70$};
+  \node[anchor=west,text=Sea] at (8.04,2.67) {$\hat w=0.50$};
+  \node[anchor=west,text=Rust] at (8.04,1.68) {$|\hat w-w|=0.20$};
+\end{bookdiagram}}
+
+% 9. Data filtering and truncation.
+\newcommand{\FigFilterAccounting}{%
+\begin{bookdiagram}
+  \node[title tag] at (.04,5.26) {\Lab{Proposals retained after each check}{各阶段保留的候选样本}};
+  \node[small label,anchor=east] at (11.94,5.26) {\Lab{Illustrative counts}{假设计数}};
+  \draw[hair] (0,4.93)--(11.96,4.93);
+  \foreach \y/\lab/\ct/\leftct in {4.29/{\Lab{Proposed}{提议样本}}/100/100,3.25/{\Lab{Parseable}{可解析}}/84/100,2.21/{\Lab{Distinct}{去重后}}/60/84,1.17/{\Lab{Verified}{通过核验}}/48/60}{
+    \node[anchor=west] at (0,\y) {\lab};
+    \fill[Mist] (2.73,\y-.30) rectangle +(7.60,.60);
+    \fill[Sand] (2.73,\y-.30) rectangle +(.076*\leftct,.60);
+    \fill[Sea] (2.73,\y-.30) rectangle +(.076*\ct,.60);
+    \node[anchor=east,key label] at (11.58,\y) {\ct};
+  }
+  \node[small label,anchor=west] at (2.68,.27) {\Lab{End to end}{总通过率} $48/100$};
+  \node[small label,anchor=east] at (11.59,.27) {\Lab{Last check}{末步通过率} $48/60$};
+\end{bookdiagram}}
+
+\newcommand{\FigTruncation}{%
+\begin{bookdiagram}
+  \node[title tag] at (.03,4.80) {\Lab{Eight positions available}{可用长度为八个位置}};
+  \draw[hair] (0,4.42)--(11.98,4.42);
+  \foreach \row/\lo/\hi/\txt in {0/1/10/{\Lab{Full record}{完整记录}},1/1/8/{\Lab{Keep first 8}{保留前八个}},2/3/10/{\Lab{Keep last 8}{保留后八个}}}{
+    \node[anchor=west] at (.01,3.72-1.15*\row) {\txt};
+    \foreach \i/\tok in {1/I,2/q_1,3/q_2,4/q_3,5/q_4,6/A,7/y_1,8/y_2,9/y_3,10/E}{
+      \pgfmathtruncatemacro{\keep}{(\i>=\lo)&&(\i<=\hi)}
+      \ifnum\keep=0
+        \draw[draw=Rust,dashed] (2.20+.878*\i,3.32-1.15*\row) rectangle +(.802,.8);
+        \node[small label,text=Rust] at (2.601+.878*\i,3.72-1.15*\row) {$\times$};
       \else
-        \pgfmathtruncatemacro{\shade}{98-7*\i}
-        \ifnum\i=\j
-          \fill[Rust] (3.07*\j,37.15-3.07*\i) rectangle +(2.1,2.1);
-        \else
-          \fill[Ink!\shade!Sea] (3.07*\j,37.15-3.07*\i) rectangle +(2.1,2.1);
-        \fi
+        \ifnum\i>6\colorlet{ct}{Sea}\else\colorlet{ct}{Ink}\fi
+        \fill[ct] (2.2+.878*\i,3.32-1.15*\row) rectangle +(.802,.8);
+        \node[text=white] at (2.601+.878*\i,3.72-1.15*\row) {$\tok$};
       \fi
     }
   }
-  \foreach \j in {0,...,32}{
-    \pgfmathsetmacro{\u}{\j/32}
-    \pgfmathtruncatemacro{\shade}{100*\u}
-    \draw[Ink!\shade!Sea,line width=.39pt]
-      (35,6.45+.78*\j) .. controls (48,6.45+.78*\j) and (51,57-52*\u) ..
-      (64,42-33*\u) .. controls (73,31.62-19.85*\u) and (80,-9+60*\u) ..
-      (99,12+23*\u);
+  \node[annot] at (0,.32) {$I$ \Lab{instruction}{指令}\qquad $A$ \Lab{assistant marker}{助手标记}\qquad $E$ \Lab{end marker}{结束标记}};
+\end{bookdiagram}}
+
+% 10. Low-rank structure and the cost of quantizer metadata.
+\newcommand{\FigOuterProduct}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.42) {\Lab{One column times one row}{一个列向量乘一个行向量}};
+  \node[title tag] at (7.04,5.42) {\Lab{Rows of the update}{更新矩阵的行向量}};
+  \draw[hair] (0,5.05)--(6.53,5.05) (7.05,5.05)--(12,5.05);
+  \node[small label] at (.52,4.48) {$B$};
+  \node[small label] at (1.64,4.48) {$A$};
+  \foreach \x/\v in {2.57/1,3.72/{-1},4.87/2,6.02/0}{
+    \node[key label] at (\x,4.48) {$\v$};
   }
-  \draw[Rust,line width=.95pt]
-    (35,7.5) .. controls (49,7.5) and (51,45) .. (65,38)
-    .. controls (77,32) and (83,21) .. (99,19);
-  \fill[Rust] (99,19) circle[radius=.004\linewidth];
-\end{tikzpicture}}
+  \foreach \i/\v in {0/1,1/2,2/{-1}}
+    \node[key label] at (.52,3.24-1.14*\i) {$\v$};
+  \draw[hair] (1.58,3.95)--(6.59,3.95) (1.30,3.81)--(1.30,.30);
+  \foreach \j/\y/\v/\c in {
+    0/0/1/Sea!22,1/0/{-1}/Rust!22,2/0/2/Sea!42,3/0/0/Mist,
+    0/1/2/Sea!42,1/1/{-2}/Rust!42,2/1/4/Sea!65,3/1/0/Mist,
+    0/2/{-1}/Rust!22,1/2/1/Sea!22,2/2/{-2}/Rust!42,3/2/0/Mist}{
+    \fill[\c] (2.04+1.15*\j,2.72-1.14*\y) rectangle +(1.06,1.04);
+    \node at (2.57+1.15*\j,3.24-1.14*\y) {$\v$};
+  }
+  \foreach \y/\a/\b in {3.24/1/A,2.10/2/{2A},.96/3/{-A}}{
+    \node[anchor=west] at (7.23,\y) {$\Delta W_{\a,:}=\b$};
+  }
+  \node[small label,anchor=west] at (7.21,4.47) {$\Delta W=BA,\quad r=1$};
+\end{bookdiagram}}
+
+\newcommand{\FigScaleCost}{%
+\begin{bookdiagram}
+  \node[title tag] at (.02,4.88) {\Lab{Payload and scale per weight}{每个权重的编码与尺度开销}};
+  \node[anchor=east,small label] at (11.94,4.88) {\Lab{Bits}{比特}};
+  \draw[hair] (0,4.46)--(11.96,4.46);
+  \foreach \i/\size/\b/\sumv in {0/16/2/6.00,1/32/1/5.00,2/64/.50/4.50,3/128/.25/4.25}{
+    \node[anchor=west] at (.04,3.83-.86*\i) {$g=\size$};
+    \fill[Ink] (2.46,3.56-.86*\i) rectangle +(5.30,.54);
+    \fill[Amber] (7.76,3.56-.86*\i) rectangle +(1.325*\b,.54);
+    \node[caption label,anchor=east] at (11.86,3.83-.86*\i) {\sumv};
+  }
+  \fill[Ink] (.14,.18) rectangle +(.32,.32);
+  \node[annot] at (.62,.34) {\Lab{4-bit code}{四比特编码}};
+  \fill[Amber] (5.11,.18) rectangle +(.32,.32);
+  \node[annot] at (5.59,.34) {\Lab{One 32-bit scale per group}{每组共享一个 32 比特尺度}};
+\end{bookdiagram}}
+
+% 11. Vocabulary extension and the interpolation of two data sources.
+\newcommand{\FigVocabularyRows}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.10) {\Lab{Embedding table}{嵌入表}};
+  \node[title tag] at (5.84,5.10) {\Lab{Encoding of one string}{同一字符串的编码}};
+  \draw[hair] (0,4.71)--(5.15,4.71) (5.84,4.71)--(12,4.71);
+  \foreach \i in {0,...,6}{
+    \node[small label,anchor=east] at (.91,4.16-.54*\i) {\i};
+    \foreach \j in {0,...,5}{
+      \pgfmathtruncatemacro{\sh}{15+mod(17*\i+23*\j,53)}
+      \ifnum\i=6\fill[Rust!\sh] (1.05+.625*\j,3.93-.54*\i) rectangle +(.57,.46);
+      \else\fill[Indigo!\sh] (1.05+.625*\j,3.93-.54*\i) rectangle +(.57,.46);\fi
+    }
+  }
+  \draw[draw=Rust] (.99,.63) rectangle (4.83,1.20);
+  \node[small label,anchor=west] at (.99,.18) {\Lab{Inserted row}{追加的一行}};
+  \node[annot] at (5.84,4.11) {\Lab{Before extension}{扩展前}};
+  \foreach \x/\v/\id in {6.86/AB/2,8.84/-/4,10.82/12/5}{
+    \fill[Mist] (\x-.91,2.69) rectangle +(1.82,.92);
+    \node at (\x,3.15) {\texttt{\v}};
+    \node[small label] at (\x,2.39) {\id};
+  }
+  \node[annot] at (5.84,1.94) {\Lab{After extension}{扩展后}};
+  \fill[Sand] (5.95,.68) rectangle +(5.78,.91);
+  \node[text=Rust] at (8.84,1.13) {\texttt{AB-12}};
+  \node[small label] at (8.84,.25) {6};
+\end{bookdiagram}}
+
+\newcommand{\FigReplayMix}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,4.80) {\Lab{Mixture loss for two fixed models}{两个模型的混合损失}};
+  \node[anchor=east,small label] at (12,4.80) {\Lab{Lower is better}{越低越好}};
+  \draw[axis] (1.28,4.16)|-(11.3,.71);
+  \foreach \v in {1,1.5,2,2.5}{
+    \node[small label,anchor=east] at (1.15,{.78+2.06*(\v-1)}) {\v};
+    \draw[guide] (1.29,{.78+2.06*(\v-1)})--(11.25,{.78+2.06*(\v-1)});
+  }
+  \foreach \u in {0,0.25,0.5,0.75,1}
+    \node[small label] at (1.39+9.72*\u,.34) {\u};
+  \draw[trace] (1.39,3.87)--(11.11,.78);
+  \draw[ghost] (1.39,1.81)--(11.11,2.84);
+  \draw[guide] (6.25,.75)--(6.25,2.32);
+  \node[pointmark,fill=Rust] at (6.25,2.325) {};
+  \node[caption label,above] at (6.25,2.60) {$1.75$};
+  \node[small label,anchor=west,text=Sea] at (1.61,4.02) {\Lab{Model A}{模型 A}};
+  \node[small label,anchor=east,text=Indigo] at (11.11,3.18) {\Lab{Model B}{模型 B}};
+  \node[small label] at (6.33,-.19) {\Lab{Domain share}{领域样本权重} $\lambda$};
+\end{bookdiagram}}
+
+% 12. Rank, evidence and the lifetime of a fact.
+\newcommand{\FigRankFlow}{%
+\begin{bookdiagram}
+  \foreach \x/\tx in {.02/{\Lab{Initial rank}{初排}},4.45/{\Lab{After reranking}{重排之后}},8.79/{\Lab{In the prompt}{实际送入提示}}}{
+    \node[title tag] at (\x,5.29) {\tx};
+    \draw[hair] (\x,4.92)--+(3.13,0);
+  }
+  \foreach \i/\j/\tag/\clr in {0/2/A/Indigo,1/1/B/Slate,2/3/C/Slate,3/0/D/Sea}{
+    \draw[draw=\clr,line width=1.25pt] (1.22,4.21-1.10*\i)
+      ..controls(2.72,4.21-1.10*\i)and(3.51,4.21-1.10*\j)..(5.03,4.21-1.10*\j);
+    \node[small label] at (.21,4.21-1.10*\i) {\the\numexpr\i+1\relax};
+    \node[circle,fill=\clr,text=white,minimum size=5mm] at (.96,4.21-1.10*\i) {\tag};
+    \node[circle,fill=\clr,text=white,minimum size=5mm] at (5.33,4.21-1.10*\j) {\tag};
+    \ifnum\j<2
+      \draw[flow,draw=\clr] (5.73,4.21-1.10*\j)--(8.76,4.21-1.10*\j);
+      \fill[\clr!12] (8.92,3.81-1.10*\j) rectangle +(2.98,.80);
+      \node[key label,text=\clr] at (10.41,4.21-1.10*\j) {\tag};
+    \else
+      \draw[guide] (5.72,4.21-1.10*\j)--(7.63,4.21-1.10*\j);
+    \fi
+  }
+  \draw[draw=Rust,dashed] (4.53,2.56)--(11.92,2.56);
+  \node[annot,text=Rust] at (8.79,2.06) {\Lab{Two slots}{只保留两段}};
+  \node[small label] at (5.87,.12) {\Lab{Only D supports the requested revision.}{只有 D 能支持所问版本的结论。}};
+\end{bookdiagram}}
+
+\newcommand{\FigRagPaths}{%
+\begin{bookdiagram}
+  \foreach \x/\tx in {0/{\Lab{One document for both tokens}{两个词元共用一篇文档}},6.29/{\Lab{Document may change}{各位置可以使用不同文档}}}{
+    \node[title tag] at (\x,5.22) {\tx};
+    \draw[hair] (\x,4.86)--+(5.66,0);
+    \foreach \u/\v/\c/\p/\a in {1.0/3.48/Sea/1/.9,4.64/3.48/Sea/1/.1,1.0/1.64/Indigo/2/.1,4.64/1.64/Indigo/2/.9}{
+      \node[circle,fill=\c!12,draw=\c,minimum size=7mm] at (\x+\u,\v) {$z_\p$};
+      \node[small label] at (\x+\u,\v-.74) {$0\a$};
+    }
+    \node[small label] at (\x+1,4.43) {$y_1$};
+    \node[small label] at (\x+4.64,4.43) {$y_2$};
+    \draw[branch] (\x+1.56,3.48)--(\x+4.07,3.48);
+    \draw[flow,draw=Indigo] (\x+1.56,1.64)--(\x+4.07,1.64);
+  }
+  \draw[check] (7.81,3.21)--(10.40,1.90);
+  \draw[check] (7.81,1.91)--(10.40,3.21);
+  \node[key label,text=Sea] at (2.81,.22) {$P=0.09$};
+  \node[key label,text=Sea] at (9.10,.22) {$P=0.25$};
+\end{bookdiagram}}
+
+\newcommand{\FigMemoryLife}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,4.91) {\Lab{Eligibility of a memory item}{一条记忆什么时候可用}};
+  \draw[hair] (0,4.56)--(12,4.56);
+  \foreach \y/\txt/\x/\barwidth/\cc in {3.62/{\Lab{Record exists}{记录存在}}/3.19/7.94/Ink,2.63/{\Lab{Still current}{仍在有效期}}/3.19/5.83/Indigo,1.64/{\Lab{Authorized}{允许读取}}/4.68/2.97/Sea}{
+    \node[anchor=west] at (0,\y) {\txt};
+    \fill[Mist] (3.19,\y-.26) rectangle +(8.48,.52);
+    \fill[\cc] (\x,\y-.26) rectangle +(\barwidth,.52);
+  }
+  \draw[draw=Rust,line width=.9pt] (4.68,1.12) rectangle (7.65,4.13);
+  \node[small label,text=Rust] at (6.16,.76) {\Lab{Eligible}{可以使用}};
+  \node[small label] at (9.02,.76) {\Lab{Expiry}{到期}};
+  \node[small label] at (11.13,.76) {\Lab{Delete}{删除}};
+  \draw[guide] (9.02,2.36)--(9.02,1.14) (11.13,3.34)--(11.13,1.14);
+  \draw[flow] (3.19,.29)--(11.78,.29);
+  \node[anchor=west,small label] at (0,.29) {\Lab{Time}{时间}};
+\end{bookdiagram}}
+
+% 13. Identifiability, clipping and relative odds.
+\newcommand{\FigOffset}{%
+\begin{bookdiagram}
+  \node[title tag] at (.04,4.71) {\Lab{Two scores for the same prompt}{同一提示下的两个分数}};
+  \node[anchor=east,small label] at (11.94,4.71) {$P=\sigma(2)\simeq0.881$};
+  \draw[hair] (0,4.35)--(11.98,4.35);
+  \foreach \v in {0,...,6}{
+    \draw[guide] (3.40+1.31*\v,.80)--+(0,3.12);
+    \node[small label] at (3.40+1.31*\v,.49) {\v};
+  }
+  \foreach \y/\lo/\hi/\tt in {3.14/1/3/{\Lab{Original}{原分数}},1.48/3/5/{\Lab{Add two}{两者都加二}}}{
+    \node[anchor=west] at (0,\y) {\tt};
+    \draw[draw=Ink,line width=1.1pt] (3.40+1.31*\lo,\y)--+(2.62,0);
+    \fill[Indigo] (3.25+1.31*\lo,\y-.15) rectangle +(.30,.30);
+    \node[pointmark,inner sep=2.8pt] at (3.40+1.31*\hi,\y) {};
+    \node[caption label] at (4.71+1.31*\lo,\y+.43) {$+2$};
+  }
+  \draw[check] (4.83,2.93)--(7.12,1.67);
+  \draw[check] (7.46,2.93)--(9.76,1.67);
+  \fill[Indigo] (.11,.23) rectangle +(.28,.28);
+  \node[annot] at (.48,.37) {$r_l$};
+  \node[pointmark] at (1.52,.37) {};
+  \node[annot] at (1.80,.37) {$r_w$};
+\end{bookdiagram}}
+
+\newcommand{\FigPpoClip}{%
+\begin{bookdiagram}
+  \foreach \sx/\sg/\title in {0/1/{\Lab{Positive advantage}{优势为正}},6.33/-1/{\Lab{Negative advantage}{优势为负}}}{
+    \begin{scope}[shift={(\sx,0)}]
+      \node[title tag] at (.01,5.02) {\title};
+      \node[anchor=east,small label] at (5.66,5.02) {$A=\sg$};
+      \draw[hair] (0,4.62)--(5.64,4.62);
+      \fill[Mint] (2.02,.80) rectangle (4.26,4.14);
+      \draw[axis] (.85,4.22)|-(5.49,.80);
+      \foreach \k/\lab in {2.02/0.8,3.14/1,4.26/1.2}{
+        \node[small label] at (\k,.45) {\lab};
+        \draw[guide] (\k,.82)--(\k,4.14);
+      }
+      \node[small label] at (5.48,.46) {$\rho$};
+      \ifnum\sg=1
+        \draw[ghost] (.90,.94)--(5.38,4.02);
+        \draw[trace] (.90,.94)--(4.26,3.25)--(5.38,3.25);
+        \node[pointmark] at (4.26,3.25) {};
+        \node[small label,anchor=east] at (.81,3.25) {$1.2$};
+        \node[small label,anchor=east] at (.81,.96) {$0.6$};
+        \draw[guide] (.88,3.25)--(4.01,3.25);
+      \else
+        \draw[ghost] (.90,4.02)--(5.38,.94);
+        \draw[trace] (.90,3.25)--(2.02,3.25)--(5.38,.94);
+        \node[pointmark] at (2.02,3.25) {};
+        \node[small label,anchor=east] at (.86,3.25) {$-0.8$};
+        \node[small label,anchor=east] at (.86,.96) {$-1.4$};
+      \fi
+    \end{scope}
+  }
+  \draw[trace] (1.12,-.04)--(1.97,-.04);
+  \node[annot] at (2.12,-.04) {\Lab{Clipped surrogate}{裁剪代理目标}};
+  \draw[ghost] (6.92,-.04)--(7.77,-.04);
+  \node[annot] at (7.92,-.04) {\Lab{Unclipped}{未经裁剪的目标}};
+\end{bookdiagram}}
+
+\newcommand{\FigPreferenceSlope}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.21) {\Lab{Implied preference probability}{由相对偏好间隔得到的概率}};
+  \draw[axis] (1.08,4.56)|-(11.78,.72);
+  \foreach \val in {0,0.5,1}{
+    \draw[guide] (1.10,.82+3.52*\val)--(11.77,.82+3.52*\val);
+    \node[small label,anchor=east] at (1.0,.82+3.52*\val) {\val};
+  }
+  \foreach \j in {-4,-2,0,2,4}
+    \node[small label] at (6.36+1.26*\j,.35) {$\j$};
+  \draw[guide] (6.36,.81)--(6.36,4.40);
+  \draw[ghost] plot[domain=-4:4,samples=77,variable=\x] ({6.36+1.26*\x},{.82+3.52/(1+exp(-.5*\x))});
+  \draw[trace] plot[domain=-4:4,samples=77,variable=\x] ({6.36+1.26*\x},{.82+3.52/(1+exp(-1.5*\x))});
+  \node[pointmark,fill=Rust] at (6.36,2.58) {};
+  \node[small label,text=Sea] at (8.75,4.64) {$\beta=1.5$};
+  \node[small label,text=Indigo] at (10.17,3.08) {$\beta=0.5$};
+  \node[small label] at (6.4,-.19) {\Lab{Policy log-odds gain over the reference}{相对参考策略的对数概率比增量} $\Delta$};
+\end{bookdiagram}}
+
+% 14. Search and selection as different reductions over the same candidates.
+\newcommand{\FigVote}{%
+\begin{bookdiagram}
+  \foreach \x/\s in {0/{\Lab{Draws}{采样}},4.08/{\Lab{Count by answer}{按答案计数}},8.54/{\Lab{Best score}{最高验证分}}}{
+    \node[title tag] at (\x,5.38) {\s};
+    \draw[hair] (\x,4.98)--+(3.43,0);
+  }
+  \foreach \y/\id/\t/\score/\c/\dst in {4.43/1/A/.61/Indigo/3.97,3.53/2/B/.95/Sea/2.40,2.63/3/A/.70/Indigo/3.97,1.73/4/C/.36/Slate/.84,.83/5/A/.54/Indigo/3.97}{
+    \node[small label] at (.28,\y) {\id};
+    \node[key label,text=\c] at (1.03,\y) {\t};
+    \node[caption label] at (2.05,\y) {$0\score$};
+    \draw[draw=\c,line width=.8pt] (2.64,\y)..controls(3.46,\y)and(3.64,\dst)..(4.40,\dst);
+  }
+  \foreach \y/\t/\count/\sc/\c in {3.97/A/3/.70/Indigo,2.40/B/1/.95/Sea,.84/C/1/.36/Slate}{
+    \node[key label,text=\c] at (4.76,\y) {\t};
+    \fill[\c] (5.22,\y-.23) rectangle +(.60*\count,.46);
+    \node[small label,anchor=west] at (5.35+.60*\count,\y) {\count};
+    \fill[\c] (8.56,\y-.23) rectangle +(2.68*\sc,.46);
+    \node[caption label,anchor=west] at (8.65+2.68*\sc,\y) {$0\sc$};
+  }
+  \draw[draw=Rust,rounded corners=1.7pt,line width=.85pt] (4.39,3.40) rectangle (7.80,4.52) (8.30,1.85) rectangle (12.09,2.96);
+\end{bookdiagram}}
+
+\newcommand{\FigBranchBudget}{%
+\begin{bookdiagram}
+  \node[title tag] at (.02,5.21) {\Lab{One long trajectory}{一条长轨迹}};
+  \node[title tag] at (6.24,5.21) {\Lab{A shared prefix and three branches}{一段共用前缀与三条分支}};
+  \draw[hair] (0,4.83)--(5.67,4.83) (6.23,4.83)--(11.98,4.83);
+  \foreach \y in {1.50,2.73,3.96}{
+    \foreach \i in {0,...,3}{\fill[Sea] (.18+1.39*\i,\y-.25) rectangle +(1.11,.50);}
+    \foreach \j in {0,...,2}{\fill[Sea] (8.84+1.03*\j,\y-.25) rectangle +(.87,.50);}
+    \draw[draw=Slate] (8.25,2.73)--(8.66,\y);
+  }
+  \foreach \j in {0,1,2}{\fill[Indigo] (6.27+.66*\j,2.48) rectangle +(.56,.50);}
+  \draw[flow] (5.51,3.96)--(5.79,3.96)--(5.79,2.73)--(5.51,2.73);
+  \draw[flow] (.12,2.73)--(-.14,2.73)--(-.14,1.5)--(.12,1.5);
+  \node[small label] at (2.77,.72) {\Lab{Work 12, depth 12}{工作量 12，深度 12}};
+  \node[small label] at (9.09,.72) {\Lab{Work 12, depth 6}{工作量 12，深度 6}};
+  \node[small label] at (6,.10) {\Lab{One rectangle = one generated token}{每个矩形表示一个生成词元}};
+\end{bookdiagram}}
+
+% 15. Image-text alignment, generative objectives and action under feedback.
+\newcommand{\FigContrastive}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.28) {\Lab{Image and text scores}{图文匹配分数}};
+  \node[title tag] at (6.25,5.28) {\Lab{Two normalizations}{两种归一化方向}};
+  \draw[hair] (0,4.92)--(5.73,4.92) (6.26,4.92)--(12,4.92);
+  \foreach \i/\a in {1/A,2/B,3/C}{
+    \node[small label] at (.47+1.31*\i,4.43) {$T_{\a}$};
+    \node[small label] at (.48,4.52-1.25*\i) {$I_{\a}$};
+  }
+  \foreach \i/\j/\n in {1/1/4,1/2/1,1/3/1,2/1/2,2/2/3,2/3/1,3/1/1,3/2/1,3/3/6}{
+    \pgfmathtruncatemacro{\sat}{\n*14+5}
+    \fill[Sea!\sat] (1.31*\j-.14,3.94-1.25*\i) rectangle +(1.22,1.16);
+    \node[key label,text=\ifnum\n>4 white\else Ink\fi] at (.47+1.31*\j,4.52-1.25*\i) {\n};
+  }
+  \draw[Rust,line width=1pt] (1.10,2.63) rectangle (4.93,3.92);
+  \draw[Indigo,densely dashed,line width=1pt] (1.07,.12) rectangle (2.47,4.02);
+  \node[annot,text=Rust] at (6.25,4.12) {\Lab{One image, three texts}{给定图像 A，在三段文字中选择}};
+  \node[anchor=west] at (6.25,3.37) {$P(T_A\mid I_A)=4/(4+1+1)$};
+  \fill[Mist] (6.32,2.69) rectangle +(5.43,.32);
+  \fill[Rust] (6.32,2.69) rectangle +(3.62,.32);
+  \node[annot,text=Indigo] at (6.25,1.94) {\Lab{One text, three images}{给定文字 A，在三幅图像中选择}};
+  \node[anchor=west] at (6.25,1.23) {$P(I_A\mid T_A)=4/(4+2+1)$};
+  \fill[Mist] (6.32,.50) rectangle +(5.43,.32);
+  \fill[Indigo] (6.32,.50) rectangle +(3.103,.32);
+\end{bookdiagram}}
+
+\newcommand{\FigFlowBridge}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.18) {\Lab{Training pairs}{训练中的端点对}};
+  \node[title tag] at (6.28,5.18) {\Lab{Velocity at the crossing}{交点处的速度}};
+  \draw[hair] (0,4.81)--(5.76,4.81) (6.28,4.81)--(12,4.81);
+  \fill[field] (.08,.44) rectangle (5.64,4.36);
+  \draw[flow,Sea,line width=1.1pt] (.62,.96)--(5.1,3.84);
+  \draw[flow,Indigo,line width=1.1pt] (.62,3.84)--(5.1,.96);
+  \foreach \y in {.96,3.84}{\node[pointmark,fill=Ink] at (.62,\y) {};}
+  \node[pointmark,fill=Rust] at (2.86,2.4) {};
+  \node[small label] at (2.86,3.11) {$t=1/2$};
+  \node[anchor=west,small label] at (.1,.06) {$t=0$};
+  \node[anchor=east,small label] at (5.55,.06) {$t=1$};
+  \draw[guide] (10.5,.96)--(10.5,3.84);
+  \draw[flow,Sea,line width=1pt] (7.01,2.4)--(10.5,3.84);
+  \draw[flow,Indigo,line width=1pt] (7.01,2.4)--(10.5,.96);
+  \draw[flow,Rust,line width=1.5pt] (7.01,2.4)--(10.5,2.4);
+  \node[pointmark,fill=Rust] at (7.01,2.4) {};
+  \node[anchor=west,text=Sea] at (10.69,3.84) {$v_1$};
+  \node[anchor=west,text=Indigo] at (10.69,.96) {$v_2$};
+  \node[anchor=west,text=Rust] at (10.69,2.40) {$\bar v$};
+  \node[small label] at (9.15,.10) {$\bar v=(v_1+v_2)/2$};
+\end{bookdiagram}}
+
+\newcommand{\FigHybridAction}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,6.22) {\Lab{Allowed attention}{允许读取的位置}};
+  \node[title tag] at (6.40,6.22) {\Lab{One decision}{一次决策}};
+  \draw[hair] (0,5.86)--(5.95,5.86) (6.4,5.86)--(12,5.86);
+  \foreach \i/\t in {1/r_1,2/r_2,3/r_3,4/r_4,5/a_1,6/a_2,7/a_3}{
+    \node[small label] at (.77+.682*\i,5.41) {$\t$};
+    \node[small label] at (.61,5.39-.676*\i) {$\t$};
+    \foreach \j in {1,...,7}{
+      \pgfmathtruncatemacro{\shade}{(\i>4 ? (\j>4 ? 2 : 3) : (\j<=\i ? 1 : 0))}
+      \ifcase\shade \colorlet{Tile}{Mist}\or\colorlet{Tile}{Ink}\or
+        \colorlet{Tile}{Sea}\or\colorlet{Tile}{Indigo!53}\fi
+      \fill[Tile] (.45+.682*\j,5.075-.676*\i) rectangle +(.638,.628);
+    }
+  }
+  \draw[draw=Rust,line width=.95pt] (3.82,.285) rectangle (5.92,2.385);
+  \foreach \y/\c/\ts in {4.90/Ink/{\Lab{Reason in order}{按顺序生成推理词元}},3.06/Indigo/{\Lab{Read completed text}{动作读取已生成的文字}},1.25/Sea/{\Lab{Decode actions together}{并行解码动作块}}}{
+    \fill[\c] (6.53,\y-.05) rectangle +(.30,.30);
+    \node[anchor=west,key label,text=\c] at (7.02,\y+.10) {\ts};
+  }
+  \node[anchor=west] at (7.04,4.33) {$r_1\to r_2\to r_3\to r_4$};
+  \node[anchor=west] at (7.04,2.51) {$a_i\ \leftarrow\ r_{1:4}$};
+  \node[anchor=west] at (7.04,.69) {$a_1\leftrightarrow a_2\leftrightarrow a_3$};
+\end{bookdiagram}}
+
+% An original tabletop example. Solid caps hide the cube in the second view.
+\newcommand{\MemoryCap}[2]{%
+  \begin{scope}[shift={(#1,#2)}]
+    \fill[Ink!13] (.03,-.38) ellipse[x radius=.060\linewidth,y radius=.010\linewidth];
+    \path[fill=Sea!70!Ink,draw=Ink,line width=.45pt]
+      (-.64,-.20)--(-.46,.66)
+      .. controls (-.36,.88) and (.36,.88) .. (.46,.66)
+      --(.64,-.20) .. controls (.60,-.47) and (-.60,-.47) .. cycle;
+    \path[draw=Sea,fill=Aqua!80!white] (0,.66) ellipse[x radius=.037\linewidth,y radius=.013\linewidth];
+    \draw[white!82!Sea,line width=.8pt] (-.42,-.11)--(-.31,.41);
+    \draw[Mint,line width=.65pt] (-.58,-.17) .. controls (-.45,-.38) and (.45,-.38) .. (.58,-.17);
+  \end{scope}}
+\newcommand{\MemoryCube}[2]{%
+  \begin{scope}[shift={(#1,#2)}]
+    \fill[Rust!14] (-.13,-.23) ellipse[x radius=.032\linewidth,y radius=.009\linewidth];
+    \path[draw=Rust,fill=Rust] (-.28,-.12)--(0,-.25)--(0,.09)--(-.28,.22)--cycle;
+    \path[draw=Rust,fill=Amber] (0,-.25)--(.28,-.12)--(.28,.22)--(0,.09)--cycle;
+    \path[draw=Rust,fill=Sand!55!Amber] (-.28,.22)--(0,.35)--(.28,.22)--(0,.09)--cycle;
+  \end{scope}}
+\newcommand{\FigHiddenCue}{%
+\begin{bookdiagram}
+  \node[title tag] at (.63,5.91) {\Lab{Earlier evidence}{较早的线索}};
+  \node[title tag] at (5.37,5.91) {\Lab{Same current view}{相同的当前画面}};
+  \node[title tag] at (10.12,5.91) {\Lab{Target}{目标}};
+  \draw[hair] (.67,5.53)--(4.79,5.53) (5.43,5.53)--(9.59,5.53) (10.19,5.53)--(12,5.53);
+  \foreach \y/\tag/\cx/\target in {4.46/A/1.78/{\Lab{Left}{左}},1.67/B/3.72/{\Lab{Right}{右}}}{
+    \node[key label] at (.18,\y-.05) {\tag};
+    \foreach \j in {.7,5.48}{
+      \fill[field] (\j,\y-1.22) rectangle +(4.05,2.10);
+      \fill[Ink!7] (\j,\y-1.23)--+(.5,.82)--+(3.55,.82)--+(4.05,0)--cycle;
+    }
+    \MemoryCube{\cx}{\y-.75}
+    \foreach \i in {1.78,3.72}{
+      \begin{scope}[shift={(\i,\y+.25)},scale=.78,transform shape]
+        \draw[draw=Slate,thick] (-.50,-.63)--(-.39,.18)
+          .. controls (-.26,.38) and (.26,.38) .. (.39,.18)--(.50,-.63);
+        \draw[draw=Slate] (-.39,.18)..controls(-.26,.03) and (.26,.03)..(.39,.18);
+        \draw[guide] (-.5,-.63)--(.5,-.63);
+      \end{scope}
+    }
+    \MemoryCap{6.55}{\y-.49}\MemoryCap{8.46}{\y-.49}
+    \draw[flow] (4.84,\y-.15)--(5.35,\y-.15);
+    \draw[flow] (9.67,\y-.15)--(10.16,\y-.15);
+    \node[key label,text=Rust] at (11.08,\y-.15) {\target};
+  }
+  \node[small label] at (5.10,.06) {\Lab{Which cover hides the cube?}{方块藏在哪个罩子下面？}};
+\end{bookdiagram}}
+
+\newcommand{\FigMemoryComparison}{%
+\begin{bookdiagram}
+  \node[title tag] at (.02,5.09) {\Lab{RoboMME success rate}{RoboMME 成功率}};
+  \node[small label,anchor=east] at (12,5.09) {\Lab{Matched history interfaces}{控制其他条件，改变历史接口}};
+  \foreach \x/\tick in {3.84/0,5.68/25,7.52/50,9.36/75,11.20/100}{
+    \draw[guide] (\x,.63)--(\x,4.6);
+    \node[small label] at (\x,.25) {\tick\%};
+  }
+  \foreach \y/\score/\txt/\col in {
+    4.10/88.3/{\Lab{Native video}{原生视频上下文}}/Sea,
+    3.12/31.5/{\Lab{Keyframe bank}{关键帧检索}}/Indigo,
+    2.14/22.6/{\Lab{Token compression}{词元压缩}}/Indigo,
+    1.16/20.6/{\Lab{Recurrent state}{递归状态}}/Indigo}{
+    \node[anchor=west] at (0,\y) {\txt};
+    \fill[\col] (3.84,\y-.235) rectangle +(.0736*\score,.47);
+    \node[anchor=west,key label,text=\col] at (3.96+.0736*\score,\y) {\score};
+  }
+\end{bookdiagram}}
+
+\newcommand{\FigChunkClock}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,4.79) {\Lab{Two consecutive decisions}{连续两个决策周期}};
+  \node[small label,anchor=east] at (11.95,4.79) {\Lab{Illustrative schedule}{示意时序}};
+  \draw[hair] (0,4.4)--(12,4.4);
+  \foreach \i/\y/\tx in {1/3.54/{\Lab{Execution}{执行}},2/2.22/{\Lab{History}{历史前缀}},3/.92/{\Lab{Decision}{生成决策}}}{
+    \node[anchor=west] at (0,\y) {\tx};
+    \fill[Mist] (2.51,\y-.40) rectangle +(9.31,.80);
+  }
+  \fill[Ink] (2.51,3.14) rectangle (7.81,3.94);
+  \fill[Ink] (9.52,3.14) rectangle (11.82,3.94);
+  \node[text=white] at (5.16,3.54) {\Lab{Action chunk}{动作块} $k$};
+  \node[text=white] at (10.67,3.54) {$k+1$};
+  \fill[Sea] (3.1,1.82) rectangle (6.87,2.62);
+  \node[text=white] at (4.985,2.22) {\Lab{Prefill shared prefix}{预填充共享前缀}};
+  \draw[branch] (6.87,2.22)--(7.32,2.22)--(7.32,.92)--(7.74,.92);
+  \fill[Rust] (7.81,.52) rectangle (9.52,1.32);
+  \node[text=white] at (8.66,.92) {$k+1$};
+  \draw[check] (7.81,4.17)--(7.81,1.38);
+  \node[small label,text=Rust,anchor=west] at (7.91,2.24) {\Lab{New observation}{新观测到达}};
+  \draw[flow] (9.61,.92)--(11.82,.92);
+  \node[small label,anchor=east] at (11.85,.20) {\Lab{Time}{时间}};
+\end{bookdiagram}}
+
+% 16. Calibration and the distinction between support and coverage.
+\newcommand{\FigCalibration}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.57) {\Lab{Observed success rate}{实测成功比例}};
+  \node[title tag] at (6.47,5.57) {\Lab{Ten trials in each group}{每组十次试验}};
+  \draw[hair] (0,5.21)--(5.67,5.21) (6.47,5.21)--(11.95,5.21);
+  \draw[axis] (.93,4.76)|-(5.08,.68);
+  \draw[guide] (.93,.68)--(5.01,4.76);
+  \foreach \p in {0,0.5,1}{
+    \node[small label,anchor=east] at (.87,.68+4.08*\p) {\p};
+    \node[small label] at (.93+4.08*\p,.33) {\p};
+  }
+  \foreach \p/\y/\i/\num in {.2/.1/0/1,.4/.5/1/5,.6/.5/2/5,.8/.9/3/9}{
+    \draw[Rust,line width=1.1pt] (.93+4.08*\p,.68+4.08*\p)--(.93+4.08*\p,.68+4.08*\y);
+    \node[pointmark] at (.93+4.08*\p,.68+4.08*\y) {};
+    \node[caption label,anchor=west] at (6.46,4.28-.94*\i) {$0\p$};
+    \foreach \j in {1,...,10}{
+      \ifnum\j>\num\colorlet{pt}{Mist}\else\colorlet{pt}{Sea}\fi
+      \fill[pt] (6.99+.435*\j,4.08-.94*\i) rectangle +(.39,.4);
+    }
+  }
+  \node[small label] at (3,-.11) {\Lab{Predicted probability}{预测概率}};
+  \node[small label] at (9.19,.43) {\Lab{Filled squares are successes.}{深色方格表示成功。}};
+\end{bookdiagram}}
+
+\newcommand{\FigClaimCoverage}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,4.95) {\Lab{What the question asks for}{问题要求的事实}};
+  \node[title tag] at (6.55,4.95) {\Lab{What the answer adds}{回答另外添加的内容}};
+  \draw[hair] (0,4.58)--(6.08,4.58) (6.53,4.58)--(11.99,4.58);
+  \foreach \i/\tag in {0/A,1/B,2/C,3/D,4/E}{
+    \node[small label] at (1.43+.98*\i,4.07) {\tag};
+    \foreach \j in {0,1}\draw[hair,fill=Cloud] (1.03+.98*\i,2.95-1.58*\j) rectangle +(.81,.85);
+    \ifnum\i<4\fill[Sea] (1.03+.98*\i,1.37) rectangle +(.81,.85);\fi
+  }
+  \fill[Sea] (1.03,2.95) rectangle +(.81,.85);
+  \node[key label] at (.42,3.36) {1};
+  \node[key label] at (.42,1.80) {2};
+  \node[anchor=west,small label] at (6.68,3.37) {\Lab{No extra claim}{无额外断言}};
+  \fill[Rust] (6.83,1.37) rectangle +(.81,.85);
+  \node[text=white,key label] at (7.23,1.79) {F};
+  \node[annot] at (7.82,1.79) {\Lab{Unsupported}{缺少依据}};
+  \node[small label] at (3.31,.52) {\Lab{Coverage}{覆盖率}\quad $1/5\ \rightarrow\ 4/5$};
+  \node[small label] at (9.08,.52) {\Lab{Precision}{精确率}\quad $1/1\ \rightarrow\ 4/5$};
+\end{bookdiagram}}
+
+% 17. A two-factor comparison and a constrained decision.
+\newcommand{\FigInteraction}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.56) {\Lab{Output tokens per second}{每秒输出词元数}};
+  \draw[axis] (1.48,5.05)|-(7.26,.74);
+  \foreach \r in {100,110,120,130,140,150}{
+    \node[small label,anchor=east] at (1.38,{1.04+.076*(\r-100)}) {\r};
+    \draw[guide] (1.50,{1.04+.076*(\r-100)})--+(5.65,0);
+  }
+  \draw[ghost] (2.17,1.04)--(6.61,1.80);
+  \draw[trace] (2.17,2.56)--(6.61,4.84);
+  \foreach \x/\y/\id/\colorname in {2.17/1.04/A/Indigo,6.61/1.80/B/Indigo,2.17/2.56/C/Sea,6.61/4.84/D/Sea}{
+    \node[pointmark,fill=\colorname] at (\x,\y) {};
+    \node[key label,text=\colorname,above] at (\x,\y+.05) {\id};
+  }
+  \node[small label] at (2.19,.30) {\Lab{Old kernel}{原内核}};
+  \node[small label] at (6.54,.30) {\Lab{New kernel}{新内核}};
+  \node[annot,text=Sea] at (7.85,4.84) {\Lab{New batching}{新批处理策略}};
+  \node[anchor=west] at (7.85,4.23) {$150-120=30$};
+  \node[annot,text=Indigo] at (7.85,3.23) {\Lab{Old batching}{原批处理策略}};
+  \node[anchor=west] at (7.85,2.60) {$110-100=10$};
+  \draw[hair] (7.92,2.04)--(11.89,2.04);
+  \node[annot] at (7.85,1.54) {\Lab{Interaction}{交互项}};
+  \node[key label,text=Rust,anchor=west] at (7.85,.83) {$30-10=20$};
+\end{bookdiagram}}
+
+\newcommand{\FigParetoChoice}{%
+\begin{bookdiagram}
+  \node[title tag] at (0,5.21) {\Lab{Task success (\%)}{任务成功率（\%）}};
+  \node[small label,anchor=east] at (11.91,5.21) {\Lab{Cost limit = 3 units}{成本上限为三个单位}};
+  \fill[Mint] (1.14,.82) rectangle (7.27,4.69);
+  \draw[axis] (1.14,4.69)|-(11.74,.82);
+  \foreach \x in {1,...,5}\node[small label] at (1.15+2.04*\x,.46) {\x};
+  \foreach \v in {60,70,80,90}{
+    \node[small label,anchor=east] at (1.02,{1.09+.11*(\v-60)}) {\v};
+    \draw[guide] (1.18,{1.09+.11*(\v-60)})--+(10.47,0);
+  }
+  \draw[draw=Rust,dashed] (7.27,.83)--(7.27,4.70);
+  \draw[trace] (3.19,1.09)-|(5.23,3.07)-|(9.31,3.95)-|(11.35,4.39);
+  \foreach \x/\py/\tag in {3.19/1.09/A,5.23/3.07/B,9.31/3.95/D,11.35/4.39/E}{
+    \node[pointmark] at (\x,\py) {};
+    \node[caption label,anchor=south east] at (\x-.04,\py+.01) {\tag};
+  }
+  \draw[Rust,thick] (7.10,2.02)--(7.44,2.36) (7.10,2.36)--(7.44,2.02);
+  \node[caption label,text=Rust,anchor=west] at (7.52,2.19) {C};
+  \draw[check] (7.01,2.26)--(5.42,2.95);
+  \node[small label] at (6.61,-.08) {\Lab{Cost per request (arbitrary units)}{每次请求的成本（任意单位）}};
+\end{bookdiagram}}

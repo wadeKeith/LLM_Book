@@ -1,0 +1,237 @@
+\documentclass[UTF8,zihao=-4,oneside]{ctexart}
+\usepackage[letterpaper,left=24mm,right=24mm,top=16mm,bottom=17mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tikz}
+\usepackage[hidelinks,unicode]{hyperref}
+\usepackage{bookmark}
+\input{illustrations}
+\hypersetup{pdftitle={大语言模型与生成式基础模型 · 图表对照手册},pdfauthor={尹诚 / Cheng Yin},pdfsubject={中英图表与中文实践案例}}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\setlength{\emergencystretch}{1em}
+\newcommand{\SelectEnglish}[2]{#1}
+\newcommand{\SelectChinese}[2]{#2}
+\newcommand{\Hairline}{\par\noindent{\color{Rule}\rule{\linewidth}{.5pt}}\par}
+\newcommand{\UnitTitle}[1]{{\fontsize{19}{24}\selectfont\heiti\color{Ink}#1\par}}
+\newcommand{\SmallCaps}[1]{{\sffamily\small\color{Slate}#1}}
+\newcommand{\ChapterLabel}[2]{\SmallCaps{#1}\hfill\SmallCaps{#2}\par\vspace{2mm}}
+\newcommand{\PanelLabel}[2]{{\sffamily\bfseries\color{Sea}#1}\hfill\SmallCaps{#2}\par\vspace{2.4mm}}
+\newcommand{\StepTitle}[1]{\par\medskip\noindent{\heiti\color{Sea}#1}\par\smallskip}
+\newcommand{\PlateFooter}[1]{\vfill\Hairline\vspace{1.6mm}\hyperlink{list}{\SmallCaps{返回目录}}\hfill\SmallCaps{大语言模型与生成式基础模型\quad/\quad #1}\hfill\SmallCaps{\thepage}\clearpage}
+
+% Plate titles are written here. The books supply the diagrams, captions,
+% tables, examples, exercises and page references through make atlas.
+\newcommand{\AtlasTitle}[2]{\expandafter\newcommand\csname title:#1\endcsname{#2}}
+\newcommand{\Topic}[1]{\csname title:#1\endcsname}
+\newcommand{\ContentsRow}[4]{%
+  \vspace{1.9mm}\noindent\hyperlink{ch#1}{%
+  \makebox[.09\linewidth][l]{\sffamily\bfseries\color{Sea}#2}%
+  \makebox[.72\linewidth][l]{\heiti\color{Ink}#3}%
+  \makebox[.18\linewidth][r]{\sffamily\small\color{Slate}#4}}\par}
+\newcommand{\PlateHeader}[3]{%
+  \pdfbookmark[1]{\Topic{#1}}{plate.#1}
+  \ChapterLabel{#2}{#3}\UnitTitle{\Topic{#1}}\vspace{1.8mm}\Hairline\vfill}
+\newcommand{\CompactRows}{\fontsize{9.8}{11.8}\selectfont\setlength{\extrarowheight}{.8pt}}
+\newcommand{\PlateFigure}[1]{%
+  \centering\begin{minipage}{.843\linewidth}\centering #1\end{minipage}\par}
+\newenvironment{PlatePanel}[3]{%
+  \begin{minipage}{\linewidth}\let\Lab#1%
+  \PanelLabel{#2}{#3}%
+  \linespread{1.09}\selectfont
+}{\end{minipage}\par}
+\newcommand{\PlateCaption}[2]{%
+  \par\vspace{2.7mm}%
+  {\raggedright #1\color{Ink}#2\par}}
+
+% 什么使语言模型变大
+\AtlasTitle{axes-of-largeness}{模型规模的六种度量}
+\AtlasTitle{llm-lifecycle-stack}{同一组权重，四种回答条件}
+\AtlasTitle{prefix-tree}{概率最大的下一步和整条序列}
+\AtlasTitle{loss-threshold}{同一条概率曲线，两种评分结果}
+\AtlasTitle{equal-compute}{固定计算量时参数和数据的取舍}
+\AtlasTitle{candidate-accounting}{候选覆盖与最终交付的答案}
+\AtlasTitle{manual-trials}{怎样复核两份模型报告}
+
+% Token、语料与训练信号
+\AtlasTitle{data-artifacts}{从文档到训练样本}
+\AtlasTitle{data-pipeline-manifest}{文档拼接时的两种掩码}
+\AtlasTitle{bpe-merges}{从字符到子词的两次合并}
+\AtlasTitle{token-rate}{同一段文本的两种计价单位}
+\AtlasTitle{document-shares}{按文档抽样为何改变词元比例}
+\AtlasTitle{split-families}{把同源文件分到同一侧}
+\AtlasTitle{read-order}{从数据快照重建一条训练样本}
+
+% Transformer 机制
+\AtlasTitle{transformer-shape-preserving}{残差流中的两种信息交换}
+\AtlasTitle{attention-shape-ledger}{逐层核对张量的元素个数}
+\AtlasTitle{block-softmax}{分块计算如何保留同一个分母}
+\AtlasTitle{cached-row}{缓存解码该取掩码的哪一行}
+\AtlasTitle{masked-denominator}{掩码加晚一步的代价}
+\AtlasTitle{norm-geometry}{平移一个向量后，归一化结果怎样变化}
+\AtlasTitle{transformer-debugging-invariants}{解码器的最小对照测试}
+\AtlasTitle{polarity}{移植注意力代码}
+
+% 从 Transformer 到 GPT
+\AtlasTitle{loss-shift-check}{一行输入里的标签错位}
+\AtlasTitle{tied-embedding}{同一张词表矩阵的两种用法}
+\AtlasTitle{decoding-controls}{解码规则与边界条件}
+\AtlasTitle{temperature-curves}{温度如何改变同一对候选的概率}
+\AtlasTitle{cache-clock}{刚生成的词元何时进入缓存}
+\AtlasTitle{gpt-generation-loop}{采样前保留多少概率质量}
+\AtlasTitle{dialogue-diff}{查找聊天模板的第一个错位}
+
+% LLaMA 类架构
+\AtlasTitle{llama-class-block}{八个查询头如何共享键和值}
+\AtlasTitle{gate-by-channel}{门控前馈层怎样逐维改变信号}
+\AtlasTitle{rotary-offset}{旋转角度与相对位置}
+\AtlasTitle{rotary-waves}{不同频率如何区分相对位移}
+\AtlasTitle{attention-variants-kv}{每个词元需要多少缓存}
+\AtlasTitle{expert-loads}{相同的激活数，不同的专家负载}
+\AtlasTitle{decoder-counts}{一个解码器块的参数分布}
+\AtlasTitle{qkv-audit}{核对解码器配置}
+
+% 优化与预训练
+\AtlasTitle{pretraining-control-loop}{学习率曲线上的三个检查点}
+\AtlasTitle{pretraining-bookkeeping}{从训练记录定位数据变化}
+\AtlasTitle{adam-impulse}{一次梯度脉冲会持续影响多少步}
+\AtlasTitle{norm-clip}{限制梯度的长度还是坐标}
+\AtlasTitle{restart-cursor}{从检查点找出最早的样本偏移}
+\AtlasTitle{pretraining-planning}{预训练的计算量与显存预算}
+\AtlasTitle{mixture-drift}{总损失下降时谁在变差}
+\AtlasTitle{restart-check}{排查重启后的损失跳变}
+
+% 分布式训练系统
+\AtlasTitle{distributed-systems-map}{流水线中哪些时隙没有工作}
+\AtlasTitle{training-memory-categories}{十六路分片后的模型状态}
+\AtlasTitle{unequal-targets}{按进程平均与按目标平均}
+\AtlasTitle{shard-ownership}{一个进程在各级分片下保留什么}
+\AtlasTitle{tensor-partition}{切分矩阵后，何时拼接，何时求和}
+\AtlasTitle{activation-lifetime}{节省激活值后要重算哪些层}
+\AtlasTitle{collective-volumes}{环形集合通信的单进程字节数}
+\AtlasTitle{parallelism-tradeoffs}{并行方法把成本移到哪里}
+\AtlasTitle{shard-account}{把单卡更新迁移到分片训练}
+
+% 推理与服务
+\AtlasTitle{inference-serving-loop}{逻辑序列与物理缓存块}
+\AtlasTitle{serving-bottlenecks}{按请求形态诊断延迟}
+\AtlasTitle{prefill-timing}{总工作量相同，等待时间为何不同}
+\AtlasTitle{prefix-history}{相同后缀为何不能直接复用缓存}
+\AtlasTitle{quantization-grid}{量化中的舍入误差从哪里来}
+\AtlasTitle{serving-acceleration-taxonomy}{推理加速的比较条件}
+\AtlasTitle{serving-accelerator-map}{推测解码的第一次分歧}
+\AtlasTitle{load-test-template}{五次请求的延迟分位数}
+\AtlasTitle{reservation-sweep}{输出预留如何改变并发上限}
+\AtlasTitle{schedule-replay}{重放一次服务拥塞}
+
+% 监督指令微调
+\AtlasTitle{sft-interface-contract}{第一个回答词元由谁预测}
+\AtlasTitle{sft-data-types}{示范样本里哪些内容需要监督}
+\AtlasTitle{proposal-counts}{合成数据筛选的两个分母}
+\AtlasTitle{answer-weights}{长短回答在损失中各占多少}
+\AtlasTitle{truncation-sides}{长度相同的两个截断错误}
+\AtlasTitle{parse-denominators}{结构化回答的两种正确率}
+\AtlasTitle{tool-targets}{检查工具返回是否误入标签}
+
+% 参数高效适配
+\AtlasTitle{peft-families}{适配参数进入计算的位置}
+\AtlasTitle{lora-factors}{两个因子需要多少参数}
+\AtlasTitle{lora-low-rank-path}{低秩更新怎样并入原投影}
+\AtlasTitle{rank-one-values}{七个参数如何决定十二个更新量}
+\AtlasTitle{quant-scale-cost}{四比特编码之外的尺度成本}
+\AtlasTitle{adapter-target-counts}{相同秩下，目标矩阵如何影响参数量}
+\AtlasTitle{lora-rank-accounting}{LoRA 的秩、参数量与存储量}
+\AtlasTitle{adapter-switch}{在同一基座上切换两个适配器}
+
+% 领域与语言适配
+\AtlasTitle{adaptation-diagnosis}{领域适配前的诊断实验}
+\AtlasTitle{domain-adaptation-loop}{区分资料、术语与格式错误}
+\AtlasTitle{vocabulary-extension}{旧编号不变，切分结果仍然会变}
+\AtlasTitle{mixture-crossing}{换一组权重，哪个模型更好}
+\AtlasTitle{date-fixture}{一条跨月记录揭示的查询错误}
+\AtlasTitle{update-choice}{从失效信息决定更新位置}
+\AtlasTitle{term-tests}{定位双语手册中的术语错误}
+
+% 检索、工具与 Agent
+\AtlasTitle{rag-controlled-evidence-path}{从过时引文找到有效条款}
+\AtlasTitle{latent-paths}{整段边缘化与逐词元边缘化}
+\AtlasTitle{rag-design-choices}{哪一步丢掉了支持段落}
+\AtlasTitle{reranker-cutoff}{证据能否跨过重排截断线}
+\AtlasTitle{retrieval-coverage}{检索命中与完整覆盖的区别}
+\AtlasTitle{memory-lifetime}{一条记录何时可以送入提示}
+\AtlasTitle{critical-route}{并发读取的总工作量和等待时间}
+\AtlasTitle{agent-runtime-boundary}{提议、授权与执行的边界}
+\AtlasTitle{tool-permission}{追查一条失效引用}
+
+% 偏好学习与对齐
+\AtlasTitle{preference-learning-loop}{从概率比到成对偏好}
+\AtlasTitle{preference-offset}{只凭偏好对能否确定奖励零点}
+\AtlasTitle{reward-overoptimization}{长度奖励如何颠倒排序}
+\AtlasTitle{ppo-signed-clip}{优势为负时，裁剪发生在哪一侧}
+\AtlasTitle{pair-odds}{相同的偏好概率，不同的回答分布}
+\AtlasTitle{odds-slope}{偏好间隔与概率曲线}
+\AtlasTitle{preference-failure-modes}{偏好学习的成对对照}
+\AtlasTitle{judge-reversals}{胜率相同，位置偏差可以完全不同}
+\AtlasTitle{preference-formats}{复核一组偏好样本}
+
+% 推理与测试时计算
+\AtlasTitle{reasoning-budget-controller}{候选中有正确答案，能否选中}
+\AtlasTitle{vote-vs-score}{多数票与最高分为什么会分歧}
+\AtlasTitle{group-advantages}{一次成功带来的四个优势值}
+\AtlasTitle{work-and-span}{相同词元数与不同的串行深度}
+\AtlasTitle{reasoning-method-costs}{生成、搜索与验证的代价}
+\AtlasTitle{coverage-selection}{更多候选能否带来更高的最终正确率}
+\AtlasTitle{selector-audit}{复算一次推理预算}
+
+% 多模态与生成式基础模型
+\AtlasTitle{unified-multimodal-stack}{四帧图像怎样装进一帧的预算}
+\AtlasTitle{contrastive-directions}{同一对图文，两种归一化}
+\AtlasTitle{vlm-connectors}{连接器保留了哪些视觉细节}
+\AtlasTitle{generative-objective-families}{生成目标与采样开销}
+\AtlasTitle{multimodal-regression-grid}{倒放视频，哪些答案应当改变}
+\AtlasTitle{flow-crossing}{两条训练路径相交时该学哪个速度}
+\AtlasTitle{deepthinkvla-mask}{推理与动作如何共享注意力}
+\AtlasTitle{history-counterfactual}{同一幅画面为何对应不同的动作}
+\AtlasTitle{robomme-interfaces}{同一训练设置下，历史怎样进入策略}
+\AtlasTitle{vla-interventions}{把历史干预与解码干预分开}
+\AtlasTitle{action-prefill}{执行动作时预填充历史}
+\AtlasTitle{visual-budget}{图像位置怎样放大注意力开销}
+\AtlasTitle{video-sampling}{比较同一视频的两种采样方式}
+
+% 评测、安全与治理
+\AtlasTitle{evaluation-evidence-loop}{从十二道分歧题重建正确率}
+\AtlasTitle{ties-rate}{同一批盲评可以算出几种胜率}
+\AtlasTitle{claims-vs-coverage}{说对了几句，又答了几问}
+\AtlasTitle{calibration-bins}{平均数相等，为什么仍未校准}
+\AtlasTitle{safety-denominators}{拒答率该除以哪些请求}
+\AtlasTitle{zero-event-bound}{零次失败后的风险上限}
+\AtlasTitle{governance-release-crosswalk}{从一次告警回到回归测试}
+\AtlasTitle{evaluation-checklist}{给指标写清分母}
+\AtlasTitle{extractor}{重放一次评测}
+
+% 研究前沿与实践路线
+\AtlasTitle{frontier-practice-loop}{拆开内核和批处理的贡献}
+\AtlasTitle{kernel-interaction}{两项优化的收益能直接相加吗}
+\AtlasTitle{reproduction-invariants}{先用三个小实验检查实现}
+\AtlasTitle{frontier-evidence-ladder}{复现能支持多大范围的结论}
+\AtlasTitle{frontier-evidence-matrix}{为研究结论寻找反例}
+\AtlasTitle{budget-frontier}{先筛掉不可行的方案，再比较质量}
+\AtlasTitle{replication}{从榜单回到可复现的结论}
+
+% 记号、实验记录、解答与术语
+\AtlasTitle{run-card-template}{让另一个人重建实验}
+
+\begin{document}
+\pdfbookmark[0]{图表对照手册}{cover}
+\BookCover{CoverViolet}{尹诚\quad Cheng Yin}{中英对照\quad / \quad BILINGUAL}
+  {\heiti\fontsize{50}{65}\selectfont 图表对照手册\\[6pt]\rmfamily\fontsize{37}{43}\selectfont Visual Atlas}
+  {\heiti\fontsize{23}{28}\selectfont 大语言模型与生成式基础模型}
+  {修订稿\quad 2026 年 12 月 26 日}{141 组图表}
+\clearpage
+\hypertarget{list}{}\pdfbookmark[0]{图表目录}{toc}
+\ChapterLabel{图表对照手册}{尹诚\quad/\quad 2026}
+\UnitTitle{按章查阅}
+\vspace{4mm}
+{\small 全册收录 78 幅图和 46 张表的中英对照，另有 17 个中文实践案例。点击章名跳转，点击页底的“返回目录”回到这里。图表旁的页码和文献编号以各版书内标注为准。\par}
+\vspace{5mm}\Hairline
+\input{atlas-pages}
+\end{document}

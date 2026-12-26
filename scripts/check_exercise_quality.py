@@ -24,7 +24,10 @@ MIN_ZH_ITEM_UNITS = 7
 MIN_ZH_TOTAL_UNITS = 75
 
 SECTION_RE = re.compile(r"\\section\{Exercises\}(.*?)(?=\\section\{|\\chapter\{|\Z)", re.DOTALL)
-EN_ITEM_RE = re.compile(r"\\item\b(.*?)(?=\\item\b|\\end\{enumerate\}|\Z)", re.DOTALL)
+# A page-space reservation before the next item is not part of the prompt.
+EN_ITEM_RE = re.compile(
+    r"\\item\b(.*?)(?=(?:\\Needspace\{\d+\\baselineskip\}\s*)?\\item\b|\\end\{enumerate\}|\Z)", re.DOTALL
+)
 ZH_CHAPTER_RE = re.compile(r"\\chapter\{([^{}]+)\}")
 ZH_EXERCISE_MARKER = r"\textbf{练习。}"
 TERMINAL_RE = re.compile(r"[。？！.!?](?:\s*[])}]*)\s*$")

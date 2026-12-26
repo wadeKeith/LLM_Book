@@ -17,7 +17,7 @@ Figure~\ref{fig:unified-multimodal-stack} gives the arithmetic for a simple conn
 
 \begin{figure}[htbp]
 \centering
-\FigPatches
+\FigPatches{}
 \Description{A sixteen by sixteen grid becomes eight by eight. Four frames of sixty-four positions each give two hundred and fifty-six positions.}
 \caption{A spatial merge converts each highlighted group of four neighboring patches to one position. Four merged frames then occupy as many positions as one unmerged frame, before separators.}\label{fig:unified-multimodal-stack}
 \end{figure}
@@ -43,6 +43,15 @@ Web captions provide inexpensive, broad supervision, yet they also bound what co
 Because text and images occupy the same inner-product space, natural-language phrases can serve directly as class prototypes. To classify an unlabeled photograph without task-specific gradient updates, one encodes candidate prompts such as ``a photo of a cat'' and ``a photo of a dog'' and selects the label whose vector maximizes cosine similarity with the image vector. This zero-shot formulation extends directly to cross-modal search, corpus deduplication, dataset filtering, and automated weak labeling.
 
 Contrastive encoders yield strong global visual features, yet an inner-product scorer cannot carry out multi-turn dialogue or open-ended reasoning. Conditioning an autoregressive decoder on visual inputs requires a learned bridge between the encoder output grid and the language model's embedding space, and connector designs differ sharply in how they trade spatial fidelity against sequence length.
+
+Read the highlighted cell in Figure~\ref{fig:contrastive-directions} twice. The entries are exponentiated scores, so they can be divided by a row or column sum directly. Given image A, the probability of caption A is $4/6$. Given caption A, the probability of image A is $4/7$. Each denominator sums over a different set of alternatives.
+
+\begin{figure}[htbp]
+\centering
+\FigContrastive{}
+\Description{A three-by-three matrix has first row four, one, one and first column four, two, one. Its top-left entry contributes different probabilities in the two directions.}
+\caption{A three-pair contrastive example. The solid outline selects a row and the dashed outline a column. Both directions share the numerator but have different denominators.}\label{fig:contrastive-directions}
+\end{figure}
 
 \section{Connecting Vision and Language}
 \index{vision-language model}\index{vision-language model!connector}\index{projector}\index{visual token}
@@ -132,7 +141,7 @@ Figure~\ref{fig:multimodal-regression-grid} turns the opening example into a pai
 
 \begin{figure}[htbp]
 \centering
-\FigTime
+\FigTime{}
 \Description{The ball moves to the right in the first row and to the left in the second. Both sequences share an identical middle frame.}
 \caption{A temporal control for a visual model. Reversing the same frames changes the answer about direction while preserving the object's color. Both questions matter~\cite{chen2025januspro,yang2025mmada,openai2024sora,cheng2026aromni,qwen2025qwen3omni,kim2024openvla}.}\label{fig:multimodal-regression-grid}
 \end{figure}
@@ -172,6 +181,15 @@ Hybrid architectures divide labor according to what each objective handles best 
 
 Choosing an objective also dictates what signals are observable during serving and auditing. Causal decoders yield exact per-token log-probabilities and stream incremental chunks with low time-to-first-token. Diffusion and rectified-flow samplers instead expose solver step budgets, guidance multipliers, intermediate noisy latents, and whole-frame safety interceptors, while hybrids surface both sets of controls. Any rigorous technical report on a generative system should therefore specify the exact training loss, the discrete codebook or continuous latent space on which that loss operates, the pre-prompt and post-render safety screens active at serving time, and how output provenance metadata survives downstream editing.
 
+At a crossing, a deterministic field sees the same input and time for two training targets. In Figure~\ref{fig:flow-crossing} the endpoints are paired with equal probability and the conditioning is the same. Minimizing the sum of two squared errors gives their mean velocity. The vertical components cancel, so the predicted direction follows neither individual path.
+
+\begin{figure}[htbp]
+\centering
+\FigFlowBridge{}
+\Description{Two paths cross halfway. The upward and downward target velocities have equal horizontal components and opposite vertical components, so their average points horizontally.}
+\caption{Two straight training paths yield a horizontal conditional mean at their midpoint. The arrows on the right use a common local scale.}\label{fig:flow-crossing}
+\end{figure}
+
 \section{Action, Embodiment, and World Models}
 \index{vision-language-action model}\index{vision-language-action model!action interface}\index{world model}\index{embodied AI}
 \label{sec:action-embodiment-world-models}
@@ -187,11 +205,85 @@ A behavior-cloning policy can predict discrete action tokens or parameters of a 
   \mathcal{L}_{\mathrm{VLA}}
   =
   -\operatorname{avg}_t
-  \log \pi_\theta(a_t \mid o_{\le t}, u, h_t),
+  \log \pi_\theta(a_t \mid o_{\le t}, u, h_t).
 \]
 Here $o_{\le t}$ denotes the observation history, $u$ the instruction, $h_t$ any additional state available at decision time, and $a_t$ the demonstrated action. Squared error for a fixed-variance Gaussian is proportional to this loss up to a constant. A policy trained by denoising or flow matching can instead optimize a noise or velocity prediction objective. Do not treat that objective as a directly measured action log-likelihood.
 
 A VLA report should separate errors on recorded states from outcomes under feedback. Suppose a policy reaches slightly to the left on the first step. The next observation now differs from the demonstration. Scoring its second action on the recorded image removes precisely the feedback needed to tell whether it can recover. Test recovery in a controlled simulator, report the initial-state distribution and time budget, and count interventions separately from autonomous completions.
+
+\subsection{When to reason and when to act}
+\index{DeepThinkVLA}\index{vision-language-action model!hybrid decoding}
+
+Suppose a robot has to lift the cover hiding a red cube. It must decide which cover to approach and predict several coordinated movements. Generating a sentence about the chosen cover imposes an order on the words. Predicting a displacement and a gripper command for one instant need not impose the same order on the coordinates.
+
+DeepThinkVLA uses causal attention to generate a reasoning sequence, then lets the action positions attend to one another for parallel prediction~\cite{yin2026deepthinkvla}. Read Figure~\ref{fig:deepthinkvla-mask} by rows. A reasoning position cannot read a later action slot. Each action position can read the completed reasoning prefix and exchange information with other action positions. This visibility applies to slots within the current prediction. It grants no access to future camera frames.
+
+\begin{figure}[htbp]
+\centering
+\FigHybridAction{}
+\Description{The reasoning rows form a lower triangle. Each action row can read all four reasoning positions and all three action slots, including the other slots within its own block.}
+\caption{Simplified DeepThinkVLA attention pattern. Four reasoning positions precede three jointly decoded action positions. The shared visual and instruction prefix is omitted.}\label{fig:deepthinkvla-mask}
+\end{figure}
+
+The study separates the decoding rule from the learning signal. Demonstrations initialize the policy. In simulation, a later reinforcement-learning stage uses task completion and a small formatting term. To test whether the trace matters, compare the intact trace with a masked or substituted trace at the same initial state. The authors also report a physical-robot experiment using supervised fine-tuning alone. That experiment cannot identify the effect of the reinforcement-learning stage on hardware~\cite{yin2026deepthinkvla}.
+
+\subsection{What the current image leaves out}
+\index{SimpleMemVLA}\index{vision-language-action model!visual memory}
+
+Consider the two histories in Figure~\ref{fig:history-counterfactual}. The instruction, final image and robot state are identical, and no other cue reveals the location. A policy using only those inputs must assign the same distribution to both cases. If the two cases are equally likely, a choice based on these inputs alone succeeds half the time, whether the policy always picks one side or randomizes. An informative observation from before the covers descended resolves the ambiguity.
+
+\begin{figure}[htbp]
+\centering
+\FigHiddenCue{}
+\Description{In the earlier view the cube is on the left in history A and on the right in B. In both current views two identical opaque covers hide the table positions.}
+\caption{A constructed partial-observation problem. Histories A and B end in the same view. Their correct targets differ. The sketches illustrate a test, not a recorded rollout.}\label{fig:history-counterfactual}
+\end{figure}
+
+SimpleMemVLA presents sampled history as timestamped video. The backbone generates a short subtask description. A flow-matching action expert receives the contextual hidden states and token embeddings of that span together with the current robot state~\cite{yin2026simplememvla}. Two identical words can have different hidden states after different videos. Passing only the decoded subtask text to the action expert would discard that distinction.
+
+The authors also held the backbone and training setup fixed while replacing the history interface. In Figure~\ref{fig:robomme-interfaces} the difference between native video and the keyframe bank is $88.3-31.5=56.8$ percentage points. This comparison concerns the implementations and sampling budgets in that study. It does not rank every possible retrieval or compression method.
+
+\begin{figure}[htbp]
+\centering
+\FigMemoryComparison{}
+\Description{The reported success rates are 88.3 percent for native video, 31.5 for a keyframe bank, 22.6 for token compression and 20.6 for a recurrent state.}
+\caption{RoboMME success rates reported for four matched implementations in the SimpleMemVLA study, redrawn from its history-interface comparison~\cite{yin2026simplememvla}.}\label{fig:robomme-interfaces}
+\end{figure}
+
+The score difference alone cannot tell us which observation the policy used. Table~\ref{tab:vla-interventions} separates two kinds of intervention. For the memory test, edit an earlier frame while preserving the current view. For the decoding test, keep the images and alter the reasoning prefix. The cover and counting interventions in SimpleMemVLA use matched irrelevant edits to check sensitivity to the edit itself~\cite{yin2026simplememvla}.
+
+\begin{table}[htbp]
+\caption{Paired tests inspired by the two policies. Each row specifies a change, a control and an observation that can distinguish competing explanations.}\label{tab:vla-interventions}
+\TableSetup{4}
+\begin{tabular}{@{}L{.27}L{.32}L{.41}@{}}
+\toprule
+\TableHead{Change} & \TableHead{Hold fixed} & \TableHead{What to record} \\
+\midrule
+\RowKey{Mask reasoning} & Visual inputs and task & Change in action choice and trial success \\
+\addlinespace[2pt]
+\RowKey{Swap the cue} & Current view and pose & Does the chosen side follow the earlier cue? \\
+\addlinespace[2pt]
+\RowKey{Edit a distractor} & Cue and edit duration & Sensitivity to an irrelevant intervention \\
+\addlinespace[2pt]
+\RowKey{Remove one event} & Instruction and final view & Next predicted count and additional actions \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The age of an observation}
+
+Video history takes time to process. Consecutive decisions may share a long prefix that is already known while the robot executes the current chunk. SimpleMemVLA overlaps work on that prefix with execution~\cite{yin2026simplememvla}. Figure~\ref{fig:action-prefill} distinguishes the reusable prefix from the new observation that still has to arrive. A change to an earlier frame, token or position can invalidate later cached states.
+
+\begin{figure}[htbp]
+\centering
+\FigChunkClock{}
+\Description{A shared history prefix is processed while chunk k runs. New information enters at its end, followed by a decision interval before the next chunk begins.}
+\caption{Illustrative overlap between execution and prefill. The gap before the next chunk includes work requiring the newest observation. Bar lengths are schematic.}\label{fig:action-prefill}
+\end{figure}
+
+For example, suppose a chunk lasts 400 ms, shared prefill costs 300 ms and the remaining computation costs 90 ms. If prefill and execution start together on independent resources and the new observation arrives at the end of the 400 ms chunk, the ideal delay after arrival is $90+\max(0,300-400)=90$ ms. If prefill takes 520 ms the delay becomes 210 ms. These are scheduling calculations. A real measurement needs timestamps for capture, transfer, decision and the first action.
+
+\subsection{What a world model must predict}
 
 World models bridge media synthesis and embodied control by predicting how observations evolve conditioned on candidate actions. Whether implemented as a video diffusion network rolling out candidate grasps, a latent state-space predictor estimating contact outcomes, or a symbolic simulator previewing API calls, a generative predictor lets an agent score candidate plans before executing irreversible steps. Visually crisp rollouts, however, frequently mask severe physical hallucinations in which rigid bodies interpenetrate, dropped tools float, occluded objects vanish, or contact forces reverse. Evaluating World models therefore requires measuring counterfactual decision value under closed-loop intervention rather than grading perceptual video quality metrics on passive clips.
 
@@ -272,6 +364,26 @@ To make accuracy claims reproducible and serving budgets predictable, every mult
     \item Quantify peak activation memory and per-request key-value cache growth under concurrent batching.
 \end{itemize}
 Omitting token budgets or tool-use disclosures renders leaderboard comparisons uninterpretable because doubling tile resolution can swing OCR scores by double digits while quadrupling prefill compute.
+
+The arithmetic in Table~\ref{tab:visual-budget} assumes a decoder that inserts visual vectors into its text sequence. A two-by-two spatial merge divides the visual positions by four. It divides the total length by a smaller factor because the text is unchanged. The final column counts entries in a dense score matrix for one head before causal masking.
+
+\begin{table}[htbp]
+\caption{Position counts with 256 text tokens, no separators and 256 patches per unmerged frame. These are arithmetic counts, not runtimes.}\label{tab:visual-budget}
+\TableSetup{8}
+\begin{tabular}{@{}L{.26}R{.18}R{.20}R{.16}R{.20}@{}}
+\toprule
+\TableHead{Input} & \TableHead{Text} & \TableHead{Visual} & \TableHead{Total} & \TableHead{Scores} \\
+\midrule
+\RowKey{Text alone} & 256 & 0 & 256 & 65,536 \\
+\addlinespace[2pt]
+\RowKey{One frame} & 256 & 256 & 512 & 262,144 \\
+\addlinespace[2pt]
+\RowKey{Four frames} & 256 & 1,024 & 1,280 & 1,638,400 \\
+\addlinespace[2pt]
+\RowKey{Four merged} & 256 & 256 & 512 & 262,144 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Evaluation}
 \index{multimodal benchmark}\index{multimodal evaluation!benchmark}\index{visual grounding}\index{OCR}

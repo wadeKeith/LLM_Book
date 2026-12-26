@@ -17,7 +17,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE_SOURCE_DATE_EPOCH = "1781395200"
+RELEASE_SOURCE_DATE_EPOCH = "1798243200"
 
 
 def lock_path() -> Path:

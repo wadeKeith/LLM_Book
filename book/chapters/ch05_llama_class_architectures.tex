@@ -26,7 +26,7 @@ In Figure~\ref{fig:llama-class-block} the eight query heads are held fixed. Foll
 
 \begin{figure}[htbp]
 \centering
-\FigSharing
+\FigSharing{}
 \Description{Each circle denotes a query head and each square a key and value head. Groups of four queries share a square in the middle diagram.}
 \caption{Eight query heads read eight, two or one key-value pairs per position. Relative cache sizes assume equal head widths, sequence lengths and storage precision.}\label{fig:llama-class-block}
 \end{figure}
@@ -63,6 +63,15 @@ This block uses two input projections, $W_g$ and $W_u$, alongside one output pro
 
 The parameter count is a useful check on a checkpoint conversion. With width $d$ and intermediate width $m$, the three bias-free projections contain $3dm$ weights. A conventional two-matrix layer that expands to $4d$ has $8d^2$. Matching the two counts gives $m=8d/3$. At $d=4096$ this width is not integral. An implementer may round it to a hardware-friendly multiple. Read the actual width from the checkpoint before allocating the matrices.
 
+A gate value in a SwiGLU layer can exceed one. Figure~\ref{fig:gate-by-channel} gives the gate after the SiLU nonlinearity and the candidate before multiplication. In the first channel a large candidate vanishes. In the fourth a smaller candidate doubles. The final projection mixes the resulting channels.
+
+\begin{figure}[htbp]
+\centering
+\FigGateValues{}
+\Description{Four candidates of three, two, minus four and one are multiplied by zero, one, one half and two. The resulting vector is zero, two, minus two and two.}
+\caption{Four illustrative channels before the output projection. A gate of zero suppresses a feature and a gate of two doubles it.}\label{fig:gate-by-channel}
+\end{figure}
+
 \section{Rotary Position Embeddings}
 \index{rotary position embedding}\index{rotary position embedding!scaling}\index{rotary position embedding!NTK scaling}\index{NTK scaling}
 \label{sec:llama-rope}
@@ -84,7 +93,7 @@ For a two-dimensional example, set both unrotated vectors to the same unit vecto
 
 \begin{figure}[htbp]
 \centering
-\FigRotary
+\FigRotary{}
 \Description{Angles of thirty and ninety degrees become ninety and one hundred fifty degrees. The difference stays at sixty degrees.}
 \caption{Equal shifts preserve the relative angle within one rotary frequency band. The dot product of these two unit vectors is the cosine of their angular separation.}\label{fig:rotary-offset}
 \end{figure}
@@ -107,6 +116,15 @@ The first decode step is a useful place to test rotary positions. If prefill ass
 Independent LLaMA implementations enforce this positional alignment directly through their function interfaces rather than leaving it implicit~\cite{lightning2023litllama}. A standard design precomputes a RoPE phase cache and a lower-triangular causal mask cache up to \texttt{block\_size}. During prefill, the forward pass slices the first $T$ positions from these buffers, whereas during cached decoding it indexes specific rows using an explicit \texttt{input\_pos} argument. When the runtime enforces a fixed \texttt{max\_seq\_length} limit, reaching that capacity can shift the key-value cache leftward and overwrite the final slot. This mechanism implements an active sliding-window attention policy rather than a transparent memory optimization. Authors must report this behavior because it determines which early prompt tokens drop out of the visible context.
 
 In the usual full-head RoPE implementation, each head uses the same rotary frequencies computed from its head dimension. Some architectures rotate only a subset of coordinates. Check how coordinates are paired before transferring a checkpoint. A layout that pairs adjacent coordinates and one that pairs coordinates from opposite halves of the head require consistent weight layouts. A cache can store rotated keys or rotate them on read. Applying the rotation twice is an error. In this block the values remain unrotated.
+
+A single rotary channel is ambiguous over a long span. Figure~\ref{fig:rotary-waves} plots the cosine component for two illustrative wavelengths. Offsets zero and four coincide in the top row. The second row separates them. Even these two channels repeat together after sixteen positions, which is why the frequency set matters.
+
+\begin{figure}[htbp]
+\centering
+\FigRotaryBands{}
+\Description{The upper cosine wave completes four cycles in sixteen steps. The lower wave completes one. At offset four the upper coordinate returns to one while the lower reaches zero.}
+\caption{The same four-token offset completes a full turn in one band and only a quarter turn in the other.}\label{fig:rotary-waves}
+\end{figure}
 
 \section{KV Cache and Attention Variants}
 \index{KV cache}\index{KV cache!attention variants}\index{KV cache!multi-query attention}\index{KV cache!grouped-query attention}\index{multi-query attention}\index{grouped-query attention}\index{attention!multi-query attention}\index{attention!grouped-query attention}\index{multi-head attention}\index{multi-head latent attention}
@@ -189,6 +207,15 @@ Large mixture-of-experts models such as DeepSeek-V3 and Kimi K2 architectures de
 
 For a sparse model, report total and active parameters, the number of shared and selected experts, the distribution of tokens per expert and the device layout. A skewed distribution can leave most workers waiting for a single expert. To compare two such systems, replay the same lengths and batch sizes and separate routing time from the time spent inside experts.
 
+Each column of Figure~\ref{fig:expert-loads} routes one token to two experts, giving twelve assignments in total. The busiest expert handles five, although the mean is three. With one worker per expert, equal cost per assignment and no overlap, the compute time of this batch is set by five assignments. The lightest worker finishes after just one.
+
+\begin{figure}[htbp]
+\centering
+\FigRouting{}
+\Description{A six-column assignment matrix has two filled cells per column. The four rows contain five, three, three and one filled cells respectively.}
+\caption{A top-two router for six tokens. The column sums are equal, while the row sums reveal the imbalance.}\label{fig:expert-loads}
+\end{figure}
+
 \section{Beyond the LLaMA-Class Decoder}
 \index{hybrid architecture}\index{attention alternative}
 \label{sec:beyond-llama-class-decoder}
@@ -220,6 +247,26 @@ For a dense decoder with $L$ layers, width $d$, heads $H_q$, KV heads $H_{\mathr
 \end{equation}
 The first and third terms count query and output projections. The second counts the key and value projections, and the last counts the three gated feed-forward matrices. Biases, normalization parameters and the embedding table lie outside this expression. In a sparse layer, sum the sizes of all expert matrices for storage. For work on a particular token, sum only the selected experts and any shared experts. Include routing and communication separately when predicting runtime.
 
+For one bias-free block let $d=4096$, $m=11008$, with 32 query heads and 8 key-value heads of width 128. Table~\ref{tab:decoder-counts} separates the four attention projections from the three feed-forward matrices. With all other dimensions fixed, fewer KV heads reduce the second row and the subtotal.
+
+\begin{table}[htbp]
+\caption{Weights in one example block, excluding embeddings and normalization scales. The last row is a subtotal.}\label{tab:decoder-counts}
+\TableSetup{4}
+\begin{tabular}{@{}L{.28}L{.33}R{.39}@{}}
+\toprule
+\TableHead{Projection} & \TableHead{Count} & \TableHead{Entries} \\
+\midrule
+\RowKey{Query and output} & $2d^2$ & 33,554,432 \\
+\addlinespace[2pt]
+\RowKey{Key and value} & $2d\times1024$ & 8,388,608 \\
+\addlinespace[2pt]
+\RowKey{Gated MLP} & $3dm$ & 135,266,304 \\
+\addlinespace[2pt]
+\RowKey{Subtotal} & Sum of three rows & 177,209,344 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{Key Terms}
 \label{sec:chapter-five-key-terms}
 
@@ -235,6 +282,7 @@ The first and third terms count query and output projections. The second counts 
 \item[YaRN] RoPE scaling method that preserves short-range positional accuracy while interpolating long-range frequencies for longer context windows.
 \end{description}
 
+\Needspace{32\baselineskip}
 \section{Exercises}
 \label{sec:chapter-five-exercises}
 

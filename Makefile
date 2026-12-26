@@ -18,11 +18,11 @@ CHKTEX_REVIEW_MUTES := -n1 -n2 -n12 -n13 -n24 -n38
 PLACEHOLDER_CHECK := TODO|FIXME|TBD|XXX|\?\?\?|待补|lorem|dummy|citation needed|cite needed
 VISUAL_AUDIT_DIR ?= /tmp/llm_book_visual_audit
 VISUAL_AUDIT_DPI ?= 130
-VISUAL_AUDIT_EXPECTED_PNGS ?= 543
+VISUAL_AUDIT_EXPECTED_PNGS ?= 608
 BILINGUAL_PRINT_DIR ?= /tmp/llm_book_bilingual_print
 BILINGUAL_PRINT_TEX := $(BILINGUAL_PRINT_DIR)/book_bilingual_print.tex
 
-.PHONY: all english zh check toolchain-check repo-hygiene-check release-inventory-check source-inventory-check audit-script-check makefile-consistency-check citation-check structure-check frontmatter-quality-check abstract-quality-check chapter-contract-check heading-quality-check toc-review-check coverage-check edition-alignment-check bilingual-coverage-check bilingual-alignment-check bilingual-print-artifact-check bilingual-print-proofing-check frontier-coverage-check crossref-check table-quality-check caption-quality-check figure-description-check snmono-policy-check provenance-check term-check backmatter-quality-check prose-quality-check chinese-prose-quality-check duplicate-prose-check paragraph-length-check exercise-quality-check reproducibility-check index-check reviewer-check pdf-metadata-check pdf-font-check pdf-text-check pdf-reference-check pdf-outline-check pdf-page-integrity-check visual-smoke-check visual-full-check visual-audit-plan-check proofing-plan-check documentation-check placeholder-check chktex-triage-check chktex-budget-check chktex-focused-check log-quality-check manuscript-audit release-candidate publication-readiness publish-release-after-zenodo backfill-archive-links bilingual-print-plan chktex-review visual-audit clean clean-check
+.PHONY: all english zh atlas covers previews check toolchain-check repo-hygiene-check release-inventory-check source-inventory-check audit-script-check makefile-consistency-check citation-check structure-check frontmatter-quality-check abstract-quality-check chapter-contract-check heading-quality-check toc-review-check coverage-check edition-alignment-check bilingual-coverage-check bilingual-alignment-check bilingual-print-artifact-check bilingual-print-proofing-check frontier-coverage-check crossref-check table-quality-check caption-quality-check figure-description-check snmono-policy-check provenance-check term-check backmatter-quality-check prose-quality-check chinese-prose-quality-check duplicate-prose-check paragraph-length-check exercise-quality-check reproducibility-check index-check reviewer-check pdf-metadata-check pdf-font-check pdf-text-check pdf-reference-check pdf-outline-check pdf-page-integrity-check visual-smoke-check visual-full-check visual-audit-plan-check proofing-plan-check documentation-check placeholder-check chktex-triage-check chktex-budget-check chktex-focused-check log-quality-check manuscript-audit release-candidate publication-readiness publish-release-after-zenodo backfill-archive-links bilingual-print-plan chktex-review visual-audit clean clean-check
 
 all: english zh check
 
@@ -61,6 +61,27 @@ english:
 
 zh:
 	$(LATEXMK_RUN) -xelatex -interaction=nonstopmode -halt-on-error book_zh.tex
+
+atlas: english zh
+	$(PYTHON) scripts/render_atlas.py
+	$(LATEXMK_RUN) -xelatex -interaction=nonstopmode -halt-on-error atlas.tex
+	cd $(BOOK_DIR) && if $(RG) -n "$(LOG_HARD_CHECK)|$(LOG_LAYOUT_CHECK)|Overfull .vbox|Missing character" atlas.log; then exit 1; fi
+	$(PDFINFO) $(BOOK_DIR)/atlas.pdf | $(RG) '^Pages: +143$$'
+
+covers: atlas
+	$(PDFTOPPM) -f 1 -l 1 -singlefile -png -r 144 $(BOOK_DIR)/book.pdf assets/cover-en
+	$(PDFTOPPM) -f 1 -l 1 -singlefile -png -r 144 $(BOOK_DIR)/book_zh.pdf assets/cover-zh
+	$(PDFTOPPM) -f 1 -l 1 -singlefile -png -r 144 $(BOOK_DIR)/atlas.pdf assets/cover-atlas
+
+previews: covers
+	$(PDFTOPPM) -singlefile -r 216 -png -f 21 -l 21 -x 303 -W 1230 -y 519 -H 543 $(BOOK_DIR)/atlas.pdf assets/attention-zh
+	$(PDFTOPPM) -singlefile -r 216 -png -f 21 -l 21 -x 303 -W 1230 -y 1401 -H 543 $(BOOK_DIR)/atlas.pdf assets/attention-en
+	$(PDFTOPPM) -singlefile -r 216 -png -f 59 -l 59 -x 303 -W 1230 -y 534 -H 522 $(BOOK_DIR)/atlas.pdf assets/serving-zh
+	$(PDFTOPPM) -singlefile -r 216 -png -f 59 -l 59 -x 303 -W 1230 -y 1416 -H 522 $(BOOK_DIR)/atlas.pdf assets/serving-en
+	$(PDFTOPPM) -singlefile -r 216 -png -f 121 -l 121 -x 303 -W 1230 -y 483 -H 618 $(BOOK_DIR)/atlas.pdf assets/memory-zh
+	$(PDFTOPPM) -singlefile -r 216 -png -f 121 -l 121 -x 303 -W 1230 -y 1365 -H 618 $(BOOK_DIR)/atlas.pdf assets/memory-en
+	$(PDFTOPPM) -singlefile -r 216 -png -f 130 -l 130 -x 303 -W 1230 -y 492 -H 603 $(BOOK_DIR)/atlas.pdf assets/calibration-zh
+	$(PDFTOPPM) -singlefile -r 216 -png -f 130 -l 130 -x 303 -W 1230 -y 1371 -H 603 $(BOOK_DIR)/atlas.pdf assets/calibration-en
 
 check: english zh
 	cd $(BOOK_DIR) && if $(RG) -n "$(LOG_HARD_CHECK)" book.log book_zh.log; then exit 1; fi
@@ -221,8 +242,8 @@ chktex-review:
 visual-audit: all
 	rm -rf "$(VISUAL_AUDIT_DIR)"
 	mkdir -p "$(VISUAL_AUDIT_DIR)"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 1 -l 264 book.pdf "$(VISUAL_AUDIT_DIR)/en_pages"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 1 -l 279 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_pages"
+	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 1 -l 298 book.pdf "$(VISUAL_AUDIT_DIR)/en_pages"
+	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 1 -l 310 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_pages"
 	actual="$$(find "$(VISUAL_AUDIT_DIR)" -maxdepth 1 -type f -name '*.png' | wc -l | tr -d ' ')"; \
 	if [ "$$actual" != "$(VISUAL_AUDIT_EXPECTED_PNGS)" ]; then \
 		echo "visual audit PNG count $$actual, expected $(VISUAL_AUDIT_EXPECTED_PNGS)" >&2; \
@@ -235,6 +256,8 @@ visual-audit: all
 clean:
 	$(LATEXMK_RUN) -c book.tex
 	$(LATEXMK_RUN) -c book_zh.tex
+	$(LATEXMK_RUN) -c atlas.tex
+	rm -f $(BOOK_DIR)/atlas-pages.tex
 	find $(BOOK_DIR) \( -name '*.aux' -o -name '*.bbl' -o -name '*.blg' -o -name '*.fdb_latexmk' -o -name '*.fls' -o -name '*.idx' -o -name '*.ilg' -o -name '*.ind' -o -name '*.lof' -o -name '*.log' -o -name '*.lot' -o -name '*.out' -o -name '*.synctex.gz' -o -name '*.toc' -o -name '*.xdv' -o -name 'DescriptionTexts.txt' \) -exec rm -f {} +
 	find $(SCRIPTS_DIR) -type d -name '__pycache__' -prune -exec rm -rf {} +
 	find . -name '.DS_Store' -exec rm -f {} +

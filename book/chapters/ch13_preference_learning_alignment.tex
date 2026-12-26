@@ -15,7 +15,7 @@ Figure~\ref{fig:preference-learning-loop} previews a calculation we will derive 
 
 \begin{figure}[htbp]
 \centering
-\FigPreference
+\FigPreference{}
 \Description{The reference splits the pair evenly. The policy assigns three times as much probability to the chosen answer. The log odds difference is the natural logarithm of three.}
 \caption{Odds of the chosen answer relative to the rejected answer. With unit scaling, moving from equal odds to three to one gives a pairwise preference probability of 0.75~\cite{ouyang2022training,rafailov2023direct}.}\label{fig:preference-learning-loop}
 \end{figure}
@@ -59,6 +59,15 @@ Defining dimensions is half the specification because dimensions routinely confl
 
 Several public preference corpora release multi-attribute annotations, pairing an overall helpfulness winner with separate binary safety flags for each candidate response. Collapsing those separate fields into one chosen-versus-rejected training pair embeds a normative rule directly into the data. A standard precedence rule picks the helpfulness winner whenever both candidates pass safety checks, prefers the safe candidate whenever exactly one fails, and drops or quarantines pairs where both responses are unsafe. Recording this reduction rule is essential because any subsequent PPO or DPO run inherits that exact weighting of utility against harm avoidance.
 
+Imagine two raters using different score origins but agreeing on the difference between two answers. In Figure~\ref{fig:preference-offset}, adding two to both rewards changes neither their order nor the probability assigned by the Bradley-Terry model. One pair tells us about a difference. It cannot locate the zero of a prompt's reward scale.
+
+\begin{figure}[htbp]
+\centering
+\FigOffset{}
+\Description{The scores one and three shift to three and five. Both pairs have a difference of two, corresponding to the same preference probability.}
+\caption{A shared shift preserves the reward difference. The square and circle denote the rejected and preferred answers.}\label{fig:preference-offset}
+\end{figure}
+
 \section{Reward Models}
 \index{reward model}\index{preference learning!reward model}\index{Bradley-Terry model}\index{reward hacking}
 \subsection{The Bradley-Terry Objective}
@@ -100,7 +109,7 @@ In the constructed example in Figure~\ref{fig:reward-overoptimization}, the inde
 
 \begin{figure}[htbp]
 \centering
-\FigProxy
+\FigProxy{}
 \Description{From candidate A to C, independent scores fall from 0.9 to 0.6. A length bonus raises proxy scores from 1.1 to 1.9.}
 \caption{A constructed ranking reversal. Each square adds a bonus proportional to token count to the independent score marked by a circle. The longest answer wins under the proxy and ranks last under the independent criterion.}\label{fig:reward-overoptimization}
 \end{figure}
@@ -192,6 +201,15 @@ Post-processing applied to raw reward outputs likewise alters the effective opti
 
 Beyond GPU memory, iterative preference learning demands disciplined data plumbing. Data pipelines must deduplicate near-identical prompts, bind every sampled pair to an exact generator checkpoint, track rater quality audits, isolate toxic or traumatic text for annotator protection, and scrub personally identifiable fields. When a training mix blends anonymized user logs, synthetic capability prompts, and adversarial red-team attacks, preserving per-example source tags lets analysts slice downstream regressions back to specific data streams.
 
+Fix the clipping width at $0.2$. In Figure~\ref{fig:ppo-signed-clip}, a probability ratio of $1.4$ gives a surrogate contribution of $1.2$ for advantage $+1$ and $-1.4$ for advantage $-1$. In the latter case a larger probability for a poor action makes the objective worse. The minimum keeps that penalty.
+
+\begin{figure}[htbp]
+\centering
+\FigPpoClip{}
+\Description{For advantage plus one the clipped curve is flat above a ratio of 1.2. For advantage minus one the lower-ratio plateau extends up to 0.8.}
+\caption{Per-token PPO surrogate to maximize. The plateau switches sides with the sign of the advantage. The shaded interval is 0.8 to 1.2.}\label{fig:ppo-signed-clip}
+\end{figure}
+
 \section{Direct Preference Optimization}
 \index{direct preference optimization}\index{direct preference optimization!implicit reward}\index{implicit reward}\index{preference objective!direct preference optimization}
 \subsection{The Implicit Reward View}
@@ -267,6 +285,15 @@ Trading online rollouts for offline pairs carries clear structural limits. Becau
 
 Subsequent preference losses systematically relax one or another assumption of the DPO formulation. Methods including IPO, KTO, ORPO, and SimPO alter margin saturation, drop the requirement for matched pairs in favor of unpaired binary feedback, or dispense with the frozen reference forward pass altogether. Choosing among these objectives solves practical compute and data-format constraints, yet none can compensate for a preference corpus whose labels leave target behavior ambiguous or incomplete.
 
+At zero log-odds gain, the two curves in Figure~\ref{fig:odds-slope} agree. Their slopes differ. Differentiating $\sigma(\beta\Delta)$ at $\Delta=0$ gives $\beta/4$. Tripling the scale triples the local slope of this probability curve. It does not imply a threefold improvement in human preference.
+
+\begin{figure}[htbp]
+\centering
+\FigPreferenceSlope{}
+\Description{Two increasing logistic curves meet at zero margin and probability one half. The curve for scale 1.5 is steeper than the one for scale 0.5.}
+\caption{Two values of the DPO scale for the same relative margin. Both give probability one half when policy and reference odds agree.}\label{fig:odds-slope}
+\end{figure}
+
 \section{Preference Objectives After DPO}
 \index{IPO}\index{preference objective!IPO}\index{KTO}\index{preference objective!KTO}\index{ORPO}\index{preference objective!ORPO}\index{preference objective!GRPO}
 \label{sec:preference-objectives-after-dpo}
@@ -336,6 +363,24 @@ Table~\ref{tab:preference-failure-modes} pairs recurring post-training failure p
 \RowKey{Rater drift} & A frozen set of anchor pairs & Repeat judgments across annotation rounds. \\
 \addlinespace[2pt]
 \RowKey{Confidence} & Predicted preference interval & Compare empirical win rates by group. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Swap the position of the same two candidates in a blind comparison. Table~\ref{tab:judge-reversals} uses twelve invented pairs. A judge that always chooses the first slot and a judge that consistently prefers A on half the items both award A twelve of twenty-four wins. Only the paired record distinguishes them.
+
+\begin{table}[htbp]
+\caption{Each pair is judged in both orders. The last column counts items whose winning identity changes under the swap.}\label{tab:judge-reversals}
+\TableSetup{6}
+\begin{tabular}{@{}L{.31}R{.22}R{.23}R{.24}@{}}
+\toprule
+\TableHead{Judge rule} & \TableHead{A first} & \TableHead{A second} & \TableHead{Reversals} \\
+\midrule
+\RowKey{First slot} & 12 & 0 & 12 \\
+\addlinespace[2pt]
+\RowKey{Stable half} & 6 & 6 & 0 \\
+\addlinespace[2pt]
+\RowKey{Always A} & 12 & 12 & 0 \\
 \bottomrule
 \end{tabular}
 \end{table}

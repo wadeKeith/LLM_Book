@@ -31,7 +31,7 @@ Figure~\ref{fig:pretraining-control-loop} shows how the optimizer clock can drif
 
 \begin{figure}[htbp]
 \centering
-\FigSchedule
+\FigSchedule{}
 \Description{The rate rises from zero to one in ten updates, passes through 0.55 at step fifty, and remains at 0.10 after step ninety.}
 \caption{A normalized learning-rate schedule computed from the piecewise formula. Linear warmup ends at step 10. Cosine decay reaches its floor at step 90. The midpoint of the decay is 0.55 of the peak.}\label{fig:pretraining-control-loop}
 \end{figure}
@@ -115,6 +115,15 @@ Record the exact partitioning predicate, especially whether input and output emb
 
 Moment decay rates encode assumptions about non-stationary gradient noise. While $\beta_1$ commonly stays near $0.9$, large-model recipes typically lower $\beta_2$ from the original $0.999$ default to $0.95$ or $0.98$ so $\hat{v}_t$ adapts within dozens rather than thousands of steps when data mixtures or activation scales shift. In reduced precision, $\epsilon$ also prevents tiny second moments from amplifying noise into oversized steps. Meaningful optimizer comparisons therefore report the full tuple $(\beta_1,\beta_2,\epsilon)$ alongside weight decay, gradient clipping, learning-rate schedule, nominal and effective token batch sizes, and tensor precisions.
 
+Follow a single nonzero gradient through the two moving averages in Figure~\ref{fig:adam-impulse}. The first moment starts at $0.5$ after the spike and halves at each subsequent update. The second starts at $0.2$ but keeps four fifths of its value each step. The curves show raw accumulators before bias correction, so do not read their height as an update size.
+
+\begin{figure}[htbp]
+\centering
+\FigMoments{}
+\Description{The first moment jumps to one half and decays rapidly. The second peaks at one fifth and crosses above the first near the fourth step.}
+\caption{The response to a unit gradient at step two, with both accumulators initialized to zero. The decay constants are chosen for visibility.}\label{fig:adam-impulse}
+\end{figure}
+
 \section{Schedules, Warmup, and Batch Size}
 \index{learning-rate schedule}\index{warmup}\index{batch size}
 \label{sec:schedules-warmup-batch}
@@ -149,7 +158,7 @@ For $g=(3,4)$ and $c=2$, the original norm is five. Ignoring the stabilizer, mul
 
 \begin{figure}[htbp]
 \centering
-\FigClipping
+\FigClipping{}
 \Description{The vector three comma four is shortened to one point two comma one point six. A separate coordinate cap gives two comma two.}
 \caption{Clipping a vector by its norm preserves its direction. Coordinate-wise clipping limits each entry separately and can leave the vector outside the dashed circle.}\label{fig:norm-clip}
 \end{figure}
@@ -181,6 +190,15 @@ Choosing checkpoint intervals balances expected recomputation loss after hardwar
 Token-indexed archival snapshots turn a production run into an empirical study of learning dynamics. For example, the Baichuan 2 release published intermediate 7B-parameter snapshots spanning roughly 220 billion to 2.64 trillion tokens, allowing researchers to measure how individual capabilities emerge or saturate with scale~\cite{yang2023baichuan2}. Such longitudinal series remain interpretable only when tokenizer, data manifest, evaluation prompts, and active-token accounting stay fixed across every snapshot.
 
 Validate checkpoint resumption end-to-end before committing full cluster budget. Run a short pilot job for fifty steps, write a sharded checkpoint at step twenty-five, restart from step twenty-five in a fresh process, and check that steps twenty-six through fifty reproduce the unbroken run's loss values, gradient norms, and learning rates up to floating-point reduction tolerances. This quick bench test catches missing moment buffers, reset warmup counters, duplicated data shards, unseeded dropout masks, and silent tensor-shape mismatches before they corrupt a multi-week experiment.
+
+At a restart boundary, inspect the first record actually consumed. Figure~\ref{fig:restart-cursor} shows why it is useful to log both the last completed record and the next one expected. With prefetching, the position of a background reader can be ahead of the batch that produced the saved update.
+
+\begin{figure}[htbp]
+\centering
+\FigRestart{}
+\Description{The correct stream resumes with D, E and F. The second repeats C and the third skips D. The checkpoint boundary is marked with a vertical dashed line.}
+\caption{An interrupted stream saved after C. Both faulty streams have the expected length but start the resumed segment at the wrong record.}\label{fig:restart-cursor}
+\end{figure}
 
 \section{Compute-Optimal Planning}
 \index{scaling law}\index{compute-optimal training}\index{Chinchilla}
@@ -236,6 +254,24 @@ Extrapolating expected validation loss from smaller pilot sweeps gives an early 
 
 Commit to explicit termination criteria prior to launch, such as exhausting token budget $D$, reaching a target mixture-weighted validation loss, hitting a hard dollar or GPU-hour ceiling, or failing a scheduled slope check where marginal cross-entropy gain per exaFLOP falls below threshold. Predefined stop rules counter sunk-cost bias when loss curves continue creeping downward slowly, freeing remaining cluster capacity for corpus filtering, long-context extension, post-training alignment, or serving quantization.
 
+A change in the validation mix can lower the aggregate loss even when both groups get worse. Table~\ref{tab:mixture-drift} holds the tokenizer fixed. Reweighting the later losses by the original shares gives $0.5(1.1)+0.5(3.1)=2.1$. The apparent improvement to $1.3$ came from changing the question being measured.
+
+\begin{table}[htbp]
+\caption{Illustrative losses in nats per token. The second column gives the first group's token share used in the weighted mean.}\label{tab:mixture-drift}
+\TableSetup{8}
+\begin{tabular}{@{}L{.24}R{.20}R{.18}R{.18}R{.20}@{}}
+\toprule
+\TableHead{Evaluation} & \TableHead{Share A} & \TableHead{Loss A} & \TableHead{Loss B} & \TableHead{Mean} \\
+\midrule
+\RowKey{Initial} & 50\% & 1.0 & 3.0 & 2.0 \\
+\addlinespace[2pt]
+\RowKey{New mix} & 90\% & 1.1 & 3.1 & 1.3 \\
+\addlinespace[2pt]
+\RowKey{Matched mix} & 50\% & 1.1 & 3.1 & 2.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{A Quantitative Run Card}
 \index{run card}\index{experiment tracking}
 \label{sec:quantitative-run-card}
@@ -271,6 +307,7 @@ Subtle indexing and normalization defects frequently pass unit tests without cra
 \item[Warmup] An initial schedule phase ramping learning rate gradually from zero while adaptive second-moment buffers and activation variances stabilize.
 \end{description}
 
+\Needspace{32\baselineskip}
 \section{Exercises}
 \label{sec:optimization-exercises}
 

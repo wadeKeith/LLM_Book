@@ -34,7 +34,7 @@ Figure~\ref{fig:sft-interface-contract} aligns the labels with the logits that p
 
 \begin{figure}[htbp]
 \centering
-\FigLabels
+\FigLabels{}
 \Description{Input tokens U, q, A, x, y and E are aligned with shifted targets. Only predictions of x, y and E receive a loss weight of one.}
 \caption{Assistant-only supervision. Columns are indexed by the logit position. The role marker A predicts the first answer token. The final answer token predicts the stop marker.}\label{fig:sft-interface-contract}
 \end{figure}
@@ -103,6 +103,15 @@ Adapting an instruction collection to another language changes more than the wor
 
 Relying on synthetic training data complicates both ethical governance and legal licensing compliance. Any model-generated completion remains a statistical derivative of the teacher checkpoint's pretraining and post-training corpora, carrying the risk of regurgitating memorized proprietary text or dispensing hazardous medical and legal guidance. Dataset authors must therefore publish complete lineage records detailing the teacher model identity, generation prompts, automated filtering thresholds, and observed failure patterns. When builders omit this documentation, downstream practitioners cannot audit licensing constraints or anticipate systematic deployment hazards in the fine-tuned checkpoint.
 
+Suppose a generator proposes 100 examples. Figure~\ref{fig:proposal-counts} keeps 84 after parsing and 60 after deduplication. Of the survivors, 48 pass verification. A verifier pass rate of $48/60=80\%$ and a yield of $48/100=48\%$ describe the very same run. Estimate generation cost per usable record with the second denominator in mind.
+
+\begin{figure}[htbp]
+\centering
+\FigFilterAccounting{}
+\Description{A starting pool of one hundred examples shrinks to eighty-four, sixty and finally forty-eight. The last test passes four fifths of the surviving pool.}
+\caption{A hypothetical filtering run. The pale extension marks examples removed at that step. The remaining gray region records earlier exclusions.}\label{fig:proposal-counts}
+\end{figure}
+
 \section{Training Details}
 \index{label masking}\index{loss mask}\index{SFT hyperparameter}
 \label{sec:sft-training-details}
@@ -129,12 +138,21 @@ Figure~\ref{fig:answer-weights} shows why changing the reduction rule can resemb
 
 \begin{figure}[htbp]
 \centering
-\FigWeights
+\FigWeights{}
 \Description{The long answer receives one hundred of one hundred ten token weights but only one of eleven answer weights.}
 \caption{One long answer and ten short ones. The widths show each group's total coefficient in the objective, assuming equal weight within the chosen unit.}\label{fig:answer-weights}
 \end{figure}
 
 Start with a short run on a fixed training subset and a separate validation set. If the model cannot fit a handful of examples, inspect labels and trainable parameters before increasing rank or learning rate. If it fits them and fails on paraphrases, inspect the diversity of demonstrations. Chapter~\ref{ch:parameter-efficient-adaptation} shows how to change which parameters can move while keeping the training examples fixed.
+
+Both truncated records in Figure~\ref{fig:truncation-sides} fit an eight-position budget. The first loses the last answer token and its end marker. The second preserves the answer but removes the instruction and part of the question. Inspect a retained answer together with its conditioning context before treating the record as a complete demonstration.
+
+\begin{figure}[htbp]
+\centering
+\FigTruncation{}
+\Description{A ten-position conversation is cropped to eight positions. Keeping the beginning removes two answer targets. Keeping the end removes two conditioning tokens.}
+\caption{Truncation at opposite ends of a dialogue. Numbered $q$ and $y$ entries represent question and answer tokens respectively.}\label{fig:truncation-sides}
+\end{figure}
 
 \section{Refusal and Safety Data}
 \index{refusal data}\index{safety data}
@@ -159,6 +177,24 @@ A small regression set should include tasks absent from the tuning mixture. For 
 Report the proportion of permitted requests refused and the proportion of prohibited requests fulfilled, with the sample count in each group. Pooling the groups can make a model look better merely because the test contains more easy permitted cases. Have reviewers inspect borderline cases without knowing which system produced them.
 
 Group related prompts before splitting training and test sets. A paraphrase of a training question may be a good test of wording sensitivity, yet a poor test of transfer to a new problem. Keep these questions in separately named evaluations. Record how demonstrations, generator prompts and validation rubrics were selected.
+
+A format repair can change which examples reach the next test. In Table~\ref{tab:parse-denominators} system B answers more of the original questions correctly even though its accuracy among parseable answers falls. Keep failed parses in the end-to-end denominator and report the conditional result separately.
+
+\begin{table}[htbp]
+\caption{Three hypothetical systems on the same 100 questions. The last column divides correct answers by parseable outputs.}\label{tab:parse-denominators}
+\TableSetup{6}
+\begin{tabular}{@{}L{.29}R{.20}R{.21}R{.30}@{}}
+\toprule
+\TableHead{System} & \TableHead{Parsed} & \TableHead{Correct} & \TableHead{Given a parse} \\
+\midrule
+\RowKey{A} & 60 & 54 & 90\% \\
+\addlinespace[2pt]
+\RowKey{B} & 90 & 72 & 80\% \\
+\addlinespace[2pt]
+\RowKey{C} & 100 & 72 & 72\% \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Limits of Imitation}
 \index{behavior cloning}\index{distribution shift}

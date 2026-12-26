@@ -21,10 +21,30 @@ The two branches in Figure~\ref{fig:transformer-shape-preserving} answer differe
 
 \begin{figure}[htbp]
 \centering
-\FigResidual
+\FigResidual{}
 \Description{A horizontal residual path has two additions. The attention branch reads earlier positions, while the feed-forward branch acts independently at each position.}
 \caption{A pre-normalized decoder block. Each small matrix marks which input positions can influence which output positions within a single branch. Both residual additions preserve the outer shape.}\label{fig:transformer-shape-preserving}
 \end{figure}
+
+Before writing a transpose, count the entries. Table~\ref{tab:attention-shape-ledger} uses two sequences of length five, three heads and four coordinates per head. Swapping the position and head axes preserves all 120 query entries. Mark each head with a distinct value to check the ordering as well.
+
+\begin{table}[htbp]
+\caption{One small attention block with model width twelve. Counts refer to one tensor per row, excluding temporary copies.}\label{tab:attention-shape-ledger}
+\TableSetup{4}
+\begin{tabular}{@{}L{.31}L{.37}R{.32}@{}}
+\toprule
+\TableHead{Tensor} & \TableHead{Shape} & \TableHead{Elements} \\
+\midrule
+\RowKey{Input} & $2\times5\times12$ & 120 \\
+\addlinespace[2pt]
+\RowKey{Queries} & $2\times3\times5\times4$ & 120 \\
+\addlinespace[2pt]
+\RowKey{Scores} & $2\times3\times5\times5$ & 150 \\
+\addlinespace[2pt]
+\RowKey{One query per head} & $2\times3\times1\times4$ & 24 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Embeddings and Position}
 \index{token embedding}\index{position embedding}\index{positional encoding}\index{Transformer!position encoding}
@@ -76,6 +96,15 @@ A straightforward implementation stores $O(BHT^2)$ attention weights. A tiled im
 \paragraph{Numerical stability.}
 In Eq.~\ref{eq:scaled-dot-product-attention}, subtract the maximum allowed score in each row before exponentiating. This leaves softmax unchanged and keeps the largest exponential at one. A row with no allowed keys has no distribution to normalize. Filling every entry with the same finite negative number gives a uniform distribution over forbidden keys. Filling every entry with negative infinity can produce an undefined subtraction. Skip padded queries or use a kernel with explicit, tested behavior for empty rows. Treat an empty row for a real query as an error in mask construction.
 
+Figure~\ref{fig:block-softmax} evaluates one attention row without storing it in full. For a block of scores $s_i$ and scalar values $v_i$, retain its maximum $m$, denominator $D=\sum_i\exp(s_i-m)$ and numerator $N=\sum_i\exp(s_i-m)v_i$. For scores $(0,0,\ln 2)$ and values $(2,4,9)$, the last score raises the maximum. Multiply both old sums by one half before adding the new block. This rescaling is central to tiled attention~\cite{dao2022flashattention}.
+
+\begin{figure}[htbp]
+\centering
+\FigTiledSum{}
+\Description{The old denominator and numerator are two and six. Halving both and adding one and nine gives two and twelve. Their ratio is six.}
+\caption{The new maximum changes the scale of both running sums. After rescaling, their ratio matches the softmax weighted average over all three scores.}\label{fig:block-softmax}
+\end{figure}
+
 \section{Masks and Causality}
 \index{causal mask}\index{padding mask}\index{causality}
 \label{sec:masks-causality}
@@ -102,9 +131,18 @@ Figure~\ref{fig:cached-row} gives a debugging shortcut. To form the mask for the
 
 \begin{figure}[htbp]
 \centering
-\FigRectangular
+\FigRectangular{}
 \Description{The last row of a four by four triangle contains four visible keys. A one-row upper-left triangle contains only the first key.}
 \caption{A single cached query should see all four keys. The upper-right row shows the error caused by starting the causal triangle at the first key.}\label{fig:cached-row}
+\end{figure}
+
+The row in Figure~\ref{fig:masked-denominator} can be used to test a fused implementation. Change only the third score. An output that changes despite a zero third weight reveals a leak through the normalization denominator. Repeating the test with a different third value alone would miss that error.
+
+\begin{figure}[htbp]
+\centering
+\FigAttentionRow{}
+\Description{The two visible weights are one third and two thirds, giving a weighted sum of three. Including the hidden score in the denominator gives nine sevenths.}
+\caption{At query two, the third key must be excluded before normalization. Removing its contribution afterward leaves an incorrect denominator.}\label{fig:masked-denominator}
 \end{figure}
 
 \section{Residual Streams and Normalization}
@@ -133,6 +171,15 @@ The learned gain and bias act after normalization. RMSNorm leaves the mean in pl
 A constant, nonzero input makes the distinction easy to check. With unit gains and zero offsets, LayerNorm subtracts the whole signal and returns zeros. RMSNorm returns a nearly constant vector whose entries are close to plus or minus one when the squared input is large compared with the stabilizer. This test catches an accidental substitution even though the two layers have identical input and output shapes.
 
 Placing normalization layers inside each block does not eliminate scale pathologies. Residual stream variance still grows with depth unless output projection initializations, learning rates, activation functions, and low-precision dynamic ranges remain coordinated. Recording per-layer activation norms over the first few hundred optimization steps catches localized scale spikes caused by inverted masks, unstable step sizes, or half-precision overflow well before training loss diverges to infinity.
+
+Add one to both coordinates of $(1,2)$. In Figure~\ref{fig:norm-geometry} LayerNorm removes the shift by subtracting the mean. RMSNorm rescales each vector along its original ray. With unit gain, zero bias and the stabilizer omitted for this nonzero example, both RMS-normalized outputs have Euclidean length $\sqrt{2}$, but their directions differ.
+
+\begin{figure}[htbp]
+\centering
+\FigCenterScale{}
+\Description{Input vectors one comma two and two comma three both map to minus one comma one under LayerNorm. Under RMSNorm they land on different points of one arc.}
+\caption{Two vectors separated by a constant offset coincide after centering and scaling. RMS normalization preserves their angular separation.}\label{fig:norm-geometry}
+\end{figure}
 
 \section{Feed-Forward Blocks}
 \index{feed-forward network}\index{MLP}\index{activation function}

@@ -46,6 +46,24 @@ When cross-entropy uses natural logarithms, perplexity equals $\exp(\mathcal{L})
 \paragraph{Implementation note.}
 Use four distinct IDs as a unit test. For the sequence $(7,4,9,2)$ the inputs are $(7,4,9)$ and the targets are $(4,9,2)$. Inspect the first logit row and the label that reaches the loss function. A target of seven signals a missing shift. A target of nine suggests two shifts, often because the data loader and the model each perform one. Checking only tensor sizes misses both mistakes.
 
+Take a sequence with four distinct IDs. Table~\ref{tab:loss-shift-check} traces a training call that receives the first three IDs as input. The middle column supplies a quick check for an accidental second shift. The last row still has a valid target because the loader read one extra token.
+
+\begin{table}[htbp]
+\caption{Teacher forcing for the sequence $(7,4,9,2)$. At each input position the loss reads one vocabulary entry from the same row of logits.}\label{tab:loss-shift-check}
+\TableSetup{6}
+\begin{tabular}{@{}L{.23}R{.23}R{.27}R{.27}@{}}
+\toprule
+\TableHead{Input index} & \TableHead{Input ID} & \TableHead{Target ID} & \TableHead{Target column} \\
+\midrule
+\RowKey{1} & 7 & 4 & $z_{1,4}$ \\
+\addlinespace[2pt]
+\RowKey{2} & 4 & 9 & $z_{2,9}$ \\
+\addlinespace[2pt]
+\RowKey{3} & 9 & 2 & $z_{3,2}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{A Minimal GPT Block Stack}
 \index{GPT}\index{Transformer block}\index{logits}
 \label{sec:minimal-gpt-block-stack}
@@ -77,6 +95,15 @@ Initialization is a separate operation. For a new stack of $L$ blocks, nanoGPT s
 Reliable convergence also depends on how parameters are partitioned inside the optimizer. Parameter grouping applies weight decay to two-dimensional projection and embedding matrices while exempting one-dimensional biases and normalization gains. Although AdamW updates, learning-rate warmup, cosine decay schedules, gradient norm clipping, low-precision arithmetic, activation checkpointing, and data-parallel synchronization sit outside the forward equations, misconfiguring them destabilizes training. Chapter~\ref{ch:optimization-pretraining} examines these optimization mechanics in detail.
 
 Resuming an interrupted pretraining run without statistical drift requires saving more than network parameters. A complete training checkpoint records architectural hyperparameters, the exact tokenizer identifier, optimizer moments, the global step counter, random-number generator states across devices, and the data-loader cursor so resumed runs neither repeat nor skip corpus segments. Exporting weights alone suffices for deployment inference, whereas reproducible training demands the full execution state.
+
+In Figure~\ref{fig:tied-embedding} a five-word vocabulary uses an embedding table with four columns. Reading token three selects the third row. To score a new hidden vector, the decoder takes its inner product with every row. Tying the weights removes a second twenty-entry matrix, though computing a full distribution still requires all five inner products.
+
+\begin{figure}[htbp]
+\centering
+\FigTiedRows{}
+\Description{A five by four matrix highlights row three. The input selects that row. On output all five rows are multiplied by the hidden vector, producing five scores.}
+\caption{With tied weights, the same row represents an input token and scores that token as a possible output. The bars are schematic logits.}\label{fig:tied-embedding}
+\end{figure}
 
 \section{Batching, Packing, and Loss Curves}
 \index{batching}\index{loss curve}\index{perplexity}\index{packing}
@@ -138,6 +165,15 @@ Table~\ref{tab:decoding-controls} organizes these logit transformations, truncat
 \end{tabular}
 \end{table}
 
+Suppose A and B are the only choices and their logit gap is $\ln 4$. Figure~\ref{fig:temperature-curves} compares their probabilities before any truncation. The odds for A are $4^{1/\tau}$ to one. At temperature two they fall to two to one, so A remains the greedy choice even though B is sampled more often than at $\tau=1$.
+
+\begin{figure}[htbp]
+\centering
+\FigHeat{}
+\Description{The probability of A falls from about 0.941 to 0.586 as temperature rises from one half to four. It approaches one half from above.}
+\caption{Probability under a two-token softmax. Positive temperature changes the odds while preserving the order of the logits.}\label{fig:temperature-curves}
+\end{figure}
+
 \section{Efficient Attention and Generation}
 \index{FlashAttention}\index{KV cache}\index{efficient attention}
 \label{sec:gpt-efficient-attention-generation}
@@ -148,7 +184,7 @@ Read Figure~\ref{fig:cache-clock} from top to bottom. The first call processes t
 
 \begin{figure}[htbp]
 \centering
-\FigDecode
+\FigDecode{}
 \Description{Prefill writes three prompt positions and emits A. Successive calls write A then B and emit B then the stop token.}
 \caption{The cache lags the emitted sequence by the most recent choice. Each cell names the token whose keys and values occupy that position.}\label{fig:cache-clock}
 \end{figure}
@@ -171,7 +207,7 @@ Figure~\ref{fig:gpt-generation-loop} freezes one step of the loop. Suppose the f
 
 \begin{figure}[htbp]
 \centering
-\FigSampling
+\FigSampling{}
 \Description{Four tokens have probabilities 0.52, 0.26, 0.14 and 0.08. Top two keeps A and B. Nucleus sampling at 0.80 also keeps C.}
 \caption{The same four probabilities under two truncation rules. The top two tokens retain 0.78. A nucleus threshold of 0.80 admits a third token, raising the retained mass to 0.92 before renormalization.}\label{fig:gpt-generation-loop}
 \end{figure}

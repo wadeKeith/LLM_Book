@@ -33,9 +33,9 @@ SPECS = (
         max_blank_pages=30,
         allow_even_blank_pages=True,
         expected_blank_pages=(
-            2, 4, 6, 16, 18, 26, 38, 48, 100, 116, 138, 150, 194, 238, 246,
+            2, 4, 6, 16, 18, 28, 40, 42, 54, 66, 114, 130, 132, 144, 158, 172, 244, 280,
         ),
-        expected_low_text_pages=(17, 115),
+        expected_low_text_pages=(17, 131),
     ),
     PdfPageSpec(
         label="Chinese PDF",
@@ -43,7 +43,7 @@ SPECS = (
         max_blank_pages=0,
         allow_even_blank_pages=False,
         expected_blank_pages=(),
-        expected_low_text_pages=(13, 34, 117, 153),
+        expected_low_text_pages=(13, 36, 129, 170),
     ),
 )
 

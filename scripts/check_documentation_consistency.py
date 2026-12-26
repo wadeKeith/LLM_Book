@@ -867,9 +867,9 @@ def check_audit_target_documentation(targets: list[str], errors: list[str]) -> N
     for path in (README, REFERENCE_AUDIT, PUBLICATION_AUDIT, ACCEPTANCE_RUBRIC):
         require_snippet(path, "exact current page", errors)
     for path in (README, REFERENCE_AUDIT, PUBLICATION_AUDIT, VISUAL_AUDIT):
-        require_snippet(path, "543 PNG", errors)
+        require_snippet(path, "608 PNG", errors)
         require_snippet(path, "expected blank visual pages", errors)
-    require_snippet(VISUAL_AUDIT, "English pages 2, 4, 6, 16, 18, 26, 38, 48, 100, 116, 138, 150, 194, 238, and 246", errors)
+    require_snippet(VISUAL_AUDIT, "English pages 2, 4, 6, 16, 18, 28, 40, 42, 54, 66, 114, 130, 132, 144, 158, 172, 244, and 280", errors)
     for path in (README, REFERENCE_AUDIT, PUBLICATION_AUDIT, VISUAL_AUDIT):
         require_snippet(path, "make visual-full-check", errors)
         require_snippet(path, "all-page", errors)

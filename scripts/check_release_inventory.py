@@ -14,6 +14,7 @@ INVENTORY_NOTE = ROOT / "notes" / "release_inventory.md"
 
 IGNORED_BUILD_FILE_PATTERNS = {
     "*.aux",
+    "book/atlas-pages.tex",
     "*.bbl",
     "*.blg",
     "*.fdb_latexmk",
@@ -70,6 +71,7 @@ CATEGORIES = (
             "book/book.tex",
             "book/book_zh.tex",
             "book/illustrations.tex",
+            "book/atlas.tex",
             "book/preface.tex",
             "book/ethics.tex",
             "book/acronym.tex",
@@ -81,7 +83,7 @@ CATEGORIES = (
     ),
     InventoryCategory(
         "rendered release PDFs",
-        ("book/book.pdf", "book/book_zh.pdf"),
+        ("book/book.pdf", "book/book_zh.pdf", "book/atlas.pdf"),
     ),
     InventoryCategory(
         "publication audit notes",

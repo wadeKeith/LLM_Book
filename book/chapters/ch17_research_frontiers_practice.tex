@@ -19,9 +19,18 @@ Suppose the four hypothetical rates are 100, 110, 120 and 150 tokens per second.
 
 \begin{figure}[htbp]
 \centering
-\FigAblation
+\FigAblation{}
 \Description{Runs A through D combine old and new kernels with old and new batching. Each vertical comparison in a matched pair changes one factor.}
 \caption{Two changes require four configurations. Compare B with A and D with C to estimate the kernel effect under each batching policy. Compare these two differences to test for interaction.}\label{fig:frontier-practice-loop}
+\end{figure}
+
+Follow either line from left to right in Figure~\ref{fig:kernel-interaction}. Parallel lines would mean that the kernel change adds the same number of tokens per second under either batching policy. Here the slopes differ. Switching the batching policy alone yields 120 tokens per second. Adding the original kernel gain of 10 predicts 130. Run D reaches 150. The missing 20 is exactly the interaction.
+
+\begin{figure}[htbp]
+\centering
+\FigInteraction{}
+\Description{At fixed batching the two kernel gains are ten and thirty tokens per second. The difference of these gains is twenty.}
+\caption{Throughput for the four hypothetical runs. The vertical gap widens by 20 tokens per second after the kernel change.}\label{fig:kernel-interaction}
 \end{figure}
 
 \section{What a Small Experiment Can Show}
@@ -50,6 +59,24 @@ A disciplined first reproduction project follows a clear sequence. Train a token
 
 Grounded in these measurements, technical reports lose their mystique and become testable hypotheses. Expanding the vocabulary translates directly into lower token fertility traded against larger embedding memory. Adopting an MoE backbone shifts pressure onto active parameter counts, router entropy, expert load balancing, all-to-all network traffic, and batch-size sensitivity during serving. Extending context length becomes a concrete trade-off among positional extrapolation, key-value (KV) cache capacity, retrieval recall, and time-to-first-token. Similarly, reported reasoning jumps dissolve into measurable choices around reward verification, exploration diversity, inference token budgets, and candidate selection bias.
 
+A model can fit a tiny batch even when its mask leaks future tokens. Before training, put the decoder in evaluation mode and try the interventions in Table~\ref{tab:reproduction-invariants}. Compare logits at matched positions with a tolerance chosen for the numerical precision. A difference tells you where to start reading the code. Agreement on one example is only a first check.
+
+\begin{table}[htbp]
+\caption{Three small decoder tests. Hold the weights, valid prefix and position indices fixed unless the stated change requires otherwise.}\label{tab:reproduction-invariants}
+\TableSetup{4}
+\begin{tabular}{@{}L{.27}L{.37}L{.36}@{}}
+\toprule
+\TableHead{Component} & \TableHead{Change one input} & \TableHead{Check for agreement} \\
+\midrule
+\RowKey{Causal mask} & Replace token 6. & Logits at positions 1 to 5. \\
+\addlinespace[2pt]
+\RowKey{KV cache} & Reuse the first five states on step 6. & Step 6 versus a full six-token pass. \\
+\addlinespace[2pt]
+\RowKey{Adapter} & Attach a low-rank update set to zero. & Logits with the adapter disabled. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{Frontier Architecture Questions}
 \index{attention alternative}\index{sparse model}\index{hybrid model}
 \label{sec:frontier-architecture-questions}
@@ -70,7 +97,7 @@ Figure~\ref{fig:frontier-evidence-ladder} marks three scopes of a claim. A short
 
 \begin{figure}[htbp]
 \centering
-\FigScope
+\FigScope{}
 \Description{Nested regions show a unit test inside a benchmark comparison inside a deployment review. The outer review adds tail latency and recovery tests.}
 \caption{Three scopes of a claim. Numerical agreement on a small input, benchmark quality at fixed cost and reliable service under load each require a different test~\cite{stanfordcs3362026,huggingface2026leaderboards,mlcommons2026ailuminate,swebench2026verifieddataset}.}\label{fig:frontier-evidence-ladder}
 \end{figure}
@@ -132,6 +159,15 @@ If several projects compete for a fixed budget, a team can write its priorities 
   + \lambda_E E,
 \end{equation}
 where $\Delta Q$ is the improvement in a chosen quality measure, $\Delta C$ and $\Delta R$ are added cost and risk, $U$ records uncertainty, and $E$ describes independent support. The coefficients convert these quantities into comparable units. This expression is a decision aid. It is not an empirical law. Exclude infeasible projects first. Then vary the coefficients to find out whether a ranking depends on a preference that the team has yet to settle.
+
+Suppose each request may cost at most three units. In Figure~\ref{fig:budget-frontier}, D and E exceed the limit. C fits, but B costs less and succeeds more often. Moving the limit from two to three buys no improvement among these five options. Moving it to four admits D. If the limit applied to the average over requests, mixtures of policies would become a different optimization problem.
+
+\begin{figure}[htbp]
+\centering
+\FigParetoChoice{}
+\Description{At costs one through five success rates are 60, 78, 70, 86 and 90 percent. B dominates C and wins under a cap of three.}
+\caption{Five hypothetical policies. The staircase gives the best available success rate at each budget. The shaded area marks feasible costs.}\label{fig:budget-frontier}
+\end{figure}
 
 \section{A First Reproduction Project}
 \index{reading plan}\index{research practice}

@@ -18,3 +18,4 @@ DescriptionTexts.txt
 __pycache__/
 *.pyc
 build/
+book/atlas-pages.tex

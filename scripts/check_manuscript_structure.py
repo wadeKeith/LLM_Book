@@ -15,7 +15,7 @@ EN_ROOT = BOOK_DIR / "book.tex"
 ZH_ROOT = BOOK_DIR / "book_zh.tex"
 EXPECTED_CHAPTERS = 17
 EN_ROOT_MARKERS = [
-    r"\maketitle",
+    r"\BookCover",
     r"\frontmatter",
     r"\include{preface}",
     r"\include{ethics}",
@@ -31,7 +31,7 @@ EN_ROOT_MARKERS = [
     r"\printindex",
 ]
 ZH_ROOT_MARKERS = [
-    r"\maketitle",
+    r"\BookCover",
     r"\frontmatter",
     r"\chapter*{前言}",
     r"\chapter*{伦理与来源说明}",

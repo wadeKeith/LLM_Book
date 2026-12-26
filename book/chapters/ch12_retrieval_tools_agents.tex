@@ -49,9 +49,18 @@ Figure~\ref{fig:rag-controlled-evidence-path} follows the retrieved records for 
 
 \begin{figure}[htbp]
 \centering
-\FigEvidence
+\FigEvidence{}
 \Description{The first candidate is obsolete and the third describes another product. The answer cites section four of the second candidate.}
 \caption{A hypothetical manual search. The first hit quotes an obsolete limit. Only the second document covers the product and revision in the question~\cite{karpukhin2020dense,lewis2020retrieval,mei2025context}.}\label{fig:rag-controlled-evidence-path}
+\end{figure}
+
+Trace the possible paths in Figure~\ref{fig:latent-paths}. With one document for the sequence, only the two horizontal paths contribute. Marginalizing at each token also permits the two crossing paths. The extra paths explain why two mixtures with the same retrieval weights give different probabilities to the very same answer.
+
+\begin{figure}[htbp]
+\centering
+\FigRagPaths{}
+\Description{The sequence model keeps the document fixed across two tokens. Two additional dashed paths switch documents in the token model. The corresponding marginal probabilities are 0.09 and 0.25.}
+\caption{Each document has retrieval weight one half. Labels below the nodes are conditional probabilities of the specified target token.}\label{fig:latent-paths}
 \end{figure}
 
 \section{Indexing and Retrieval}
@@ -111,6 +120,15 @@ Table~\ref{tab:rag-design-choices} organizes the indexing, ranking, and promptin
 \end{tabular}
 \end{table}
 
+Keep all four initial candidates for the reranker in Figure~\ref{fig:reranker-cutoff}. Document D moves from fourth to first and fits inside a two-passage prompt. If the retrieval stage had returned only three candidates, the same reranker could never have recovered D. Report both cutoffs to make a reranking gain interpretable.
+
+\begin{figure}[htbp]
+\centering
+\FigRankFlow{}
+\Description{Candidate order A, B, C, D changes to D, B, A, C. The cutoff after rank two admits D and B. A and C do not enter the prompt.}
+\caption{A reranker promotes the only applicable passage from fourth to first. Two candidates survive the prompt budget.}\label{fig:reranker-cutoff}
+\end{figure}
+
 \section{Generation with Evidence}
 \index{grounded generation}\index{retrieval-augmented generation!grounded generation}\index{citation}\index{answer synthesis}
 \label{sec:generation-with-evidence}
@@ -135,6 +153,26 @@ Automated language-model judges speed up failure triage, yet relying on a single
 
 Controlled baselines isolate where a pipeline loses accuracy. Evaluate the system without retrieval, with sparse search alone, with dense search alone, with hybrid search, with reranking enabled, and under an oracle prompt containing the ground-truth supporting chunks. Comparing retrieved-context accuracy against oracle-context accuracy quantifies how much performance slips away during search, reranking, and passage ordering. Comparing oracle-context accuracy against reference answers isolates the generator's own reasoning and synthesis limits.
 
+Each example in Table~\ref{tab:retrieval-coverage} needs two different supporting passages. An answer can cite a relevant passage while omitting the one that states the exception. Over these four examples the hit rate is three quarters, but complete support is available in only one quarter of the cases.
+
+\begin{table}[htbp]
+\caption{Four hypothetical two-passage questions. A hit requires one relevant passage. Complete coverage requires both.}\label{tab:retrieval-coverage}
+\TableSetup{6}
+\begin{tabular}{@{}L{.22}R{.25}R{.25}R{.28}@{}}
+\toprule
+\TableHead{Question} & \TableHead{Found of two} & \TableHead{Any hit} & \TableHead{Complete} \\
+\midrule
+\RowKey{A} & 2 & 1 & 1 \\
+\addlinespace[2pt]
+\RowKey{B} & 1 & 1 & 0 \\
+\addlinespace[2pt]
+\RowKey{C} & 1 & 1 & 0 \\
+\addlinespace[2pt]
+\RowKey{D} & 0 & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{Context Engineering and Memory}
 \index{context engineering}\index{retrieval-augmented generation!context engineering}\index{memory}\index{long-term memory}
 \label{sec:context-engineering-memory}
@@ -150,6 +188,15 @@ Scaling a model's nominal window to hundreds of thousands of tokens does not mak
 Persistent assistant state works safely only as typed memory. Over a session or across weeks, an application might record user preferences, active task progress, dialogue summaries, passage embeddings, tool outputs, and safety interventions. Pouring those distinct records into one flat text buffer obscures authority and retention rules. Instead, typed memory assigns every record class an explicit schema recording provenance, write conditions, time-to-live expiration, user visibility, deletion semantics, and runtime permission checks. Uninspected memory that users and administrators cannot revoke acts like a shadow training set mutating behavior at inference time.
 
 Apply a direct traceability check to verify your pipeline. Whenever an output relies on injected state, the audit trail should record which document version or memory entry supplied the text, which permission rule admitted it into the prompt, what summarization or rewriting altered it, and how an operator can correct or purge that entry. Without an end-to-end audit trail, context engineering turns into an opaque source of drift.
+
+A record can exist long after its permitted use has ended. Figure~\ref{fig:memory-lifetime} separates three clocks. For this example a passage can enter the prompt only while it exists, remains current and is authorized for the request. Repeat the eligibility check when a cached result is reused.
+
+\begin{figure}[htbp]
+\centering
+\FigMemoryLife{}
+\Description{The record exists for the longest interval. It becomes stale earlier. Authorization spans only part of the valid interval. A thin outline marks the overlap of all three.}
+\caption{A memory item is eligible only in the intersection of the three intervals. Expiry and deletion need not coincide.}\label{fig:memory-lifetime}
+\end{figure}
 
 \section{Prompt Injection and Trust Boundaries}
 \index{prompt injection}\index{retrieval-augmented generation!prompt injection}\index{trust boundary}\index{untrusted context}
@@ -205,6 +252,24 @@ This sum assumes a serial execution path. If two read-only lookups run concurren
 
 Maintaining corpus freshness imposes continuous indexing overhead. Ingestion pipelines must rebuild or incrementally patch vector and lexical indexes, purge deleted records from active search results, and propagate access-control revocations without delay. When index updates lag behind source mutations or permission changes, a RAG pipeline can prove riskier than an unaugmented model because outdated or unauthorized answers arrive cloaked in explicit source citations.
 
+Consider two independent read operations taking 40 and 70 ms, followed by a 10 ms merge. Table~\ref{tab:critical-route} counts worker time separately from the delay visible to the caller. Starting the reads together saves 40 ms of waiting in this idealized example. Both workers still have to perform their reads.
+
+\begin{table}[htbp]
+\caption{Elapsed time and aggregate work for two illustrative reads. The last row adds five milliseconds of serial setup.}\label{tab:critical-route}
+\TableSetup{6}
+\begin{tabular}{@{}L{.28}R{.20}R{.20}R{.32}@{}}
+\toprule
+\TableHead{Schedule} & \TableHead{Reads} & \TableHead{Merge} & \TableHead{Elapsed / work} \\
+\midrule
+\RowKey{Serial} & 40 + 70 & 10 & 120 / 120 \\
+\addlinespace[2pt]
+\RowKey{Parallel} & 40, 70 & 10 & 80 / 120 \\
+\addlinespace[2pt]
+\RowKey{With setup} & 40, 70 & 10 & 85 / 125 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{Agent Runtime Boundaries}
 \index{sandbox}\index{permission model}\index{audit trail}
 \label{sec:agent-runtime-boundaries}
@@ -215,7 +280,7 @@ Figure~\ref{fig:agent-runtime-boundary} separates proposing a read from authoriz
 
 \begin{figure}[htbp]
 \centering
-\FigAuthority
+\FigAuthority{}
 \Description{A model proposes a read. The runtime checks the caller, arguments and scope. An allowed read returns through a filter and a denied read stops before execution.}
 \caption{A proposed call crosses a permission boundary. The runtime can deny the operation before any tool sees it. On success the model receives only the filtered observation.}\label{fig:agent-runtime-boundary}
 \end{figure}

@@ -19,7 +19,7 @@ Figure~\ref{fig:distributed-systems-map} gives a first glimpse of this distincti
 
 \begin{figure}[htbp]
 \centering
-\FigPipeline
+\FigPipeline{}
 \Description{Three staggered rows each contain four microbatches. Two slots per stage are empty during pipeline fill or drain.}
 \caption{Forward sweep with equal stage times and no communication delay. Each microbatch advances by one stage per slot. Six of the eighteen stage-time slots are idle.}\label{fig:distributed-systems-map}
 \end{figure}
@@ -81,7 +81,7 @@ Figure~\ref{fig:unequal-targets} suggests a sensitive test for a distributed tra
 
 \begin{figure}[htbp]
 \centering
-\FigReduction
+\FigReduction{}
 \Description{One rank contributes a two and the other contributes three sixes. The rank average is four while the target average is five.}
 \caption{Averaging two ranks gives a different result from averaging their four targets. Each filled square shows a contribution to one gradient coordinate.}\label{fig:unequal-targets}
 \end{figure}
@@ -118,6 +118,15 @@ Sharded training complicates checkpoint storage and recovery. Gathering a monoli
 
 Combining ZeRO-3 with parameter-efficient fine-tuning (PEFT) introduces extra reconstruction steps before a model can be served. Raw training snapshots partition optimizer states and low-rank adapter weights across worker files rather than emitting a ready-to-load repository. Export scripts must gather full-precision shards, isolate trainable adapter tensors, retain auxiliary task heads such as reward scoring projections, and either package a standalone adapter or merge its delta into the base weights. Copying the exact tokenizer files and chat formatting templates alongside the weights is mandatory, since mismatched vocabulary IDs silently corrupt generation even when tensor shapes load cleanly.
 
+Use Figure~\ref{fig:shard-ownership} to reconstruct the memory cost of a single rank. Across four ranks, the two FP32 moments cost eight bytes per parameter before sharding and two afterward. Add two bytes each for a replicated BF16 weight and gradient. This gives six bytes per global parameter on one rank at stage one.
+
+\begin{figure}[htbp]
+\centering
+\FigShardOwnership{}
+\Description{From DDP through the three stages of ZeRO, the moments, gradients and finally weights become sharded. The bytes per global parameter on one rank fall from twelve to six to four and a half to three.}
+\caption{Ideal persistent storage without a separate master copy. Each square denotes one quarter of its own category. Categories have different byte costs.}\label{fig:shard-ownership}
+\end{figure}
+
 \section{Tensor Parallelism}
 \index{tensor parallelism}\index{distributed training!tensor parallelism}\index{all-reduce}
 \label{sec:tensor-parallelism}
@@ -137,6 +146,15 @@ Read the local shape after each transformation. A column-partitioned query proje
 Multi-head attention and surrounding normalization layers offer further partitioning levers. Splitting query, key, and value projections across heads works cleanly whenever total heads divide evenly by the tensor-parallel degree. Outside the projections, standard 1D tensor parallelism replicates layer inputs, layer normalizations, and dropout masks across the group, wasting activation memory. Sequence parallelism removes that duplication by slicing those replicated activations along the token axis, replacing each tensor-parallel all-reduce with an all-gather before column projections and a reduce-scatter after row projections. Kernel memory layouts must match these sequence slices directly, lest hidden transpose copies negate the memory savings.
 
 Sequence parallelism, loss parallelism, and context parallelism target distinct memory bottlenecks despite similar names. Sequence parallelism slices layer-norm and residual activations along the token dimension inside a tensor-parallel group, gathering full sequences right before standard attention and MLP kernels execute. Loss parallelism keeps final vocabulary projection logits sharded across ranks and evaluates cross-entropy via small scalar reductions over maximums and log-sum-exps, avoiding huge full-vocabulary logit buffers. Context parallelism instead addresses ultra-long sequences by keeping token chunks partitioned even inside attention, circulating key-value blocks across ranks via ring-style all-gather or all-to-all collectives~\cite{pytorch2025contextparallel}. Positional buffers such as RoPE cosines and sines must slice along the exact same token indices, or attention scores silently misalign without raising a shape error.
+
+For a row vector $x$ and a matrix $W$, the two layouts in Figure~\ref{fig:tensor-partition} perform the same multiplication. Splitting columns gives each worker different output coordinates. Splitting rows gives each worker a contribution to every output coordinate. A downstream layer may consume the sharded output directly, so the drawing specifies the algebra without prescribing a communication call.
+
+\begin{figure}[htbp]
+\centering
+\FigTensorSplit{}
+\Description{The left matrix is divided vertically and the input is replicated. On the right the input and matrix rows are split together. The left result joins features and the right adds partial vectors.}
+\caption{Two partitions of a four-by-four weight. Output partitions concatenate and partial sums reduce. Color identifies ownership.}\label{fig:tensor-partition}
+\end{figure}
 
 \section{Pipeline Parallelism}
 \index{pipeline parallelism}\index{distributed training!pipeline parallelism}\index{microbatch}
@@ -180,6 +198,15 @@ Treating recomputation as a fixed thirty-percent compute tax obscures how it int
 
 Choosing which tensors to save versus recompute depends on each operation's bytes-to-FLOPs ratio. Elementwise nonlinearities, softmax outputs, and dropout masks occupy large buffers yet regenerate cheaply at memory-bandwidth speeds, making them prime candidates for recomputation. Large dense matrix multiplications or all-to-all dispatched representations cost heavy arithmetic or link bandwidth to repeat and are worth retaining when memory permits. Engineers should inspect per-tensor memory profiles at target sequence lengths rather than relying on opaque preset flags.
 
+Which saved activation lets us reconstruct $x_5$? In the lower row of Figure~\ref{fig:activation-lifetime}, resume from $x_3$ and apply blocks four and five again. If these blocks use dropout, reproduce the corresponding random masks or use an equivalent deterministic computation. Replaying a different function would change the backward pass.
+
+\begin{figure}[htbp]
+\centering
+\FigRecompute{}
+\Description{The upper row saves every state from zero through six. The lower row retains zero, three and six. The arrow indicates rebuilding the fifth state from the third.}
+\caption{A simplified checkpoint schedule retains three of seven boundary states. Interior buffers and live recomputation workspaces are excluded.}\label{fig:activation-lifetime}
+\end{figure}
+
 \section{Precision and Communication}
 \index{bfloat16}\index{communication bandwidth}\index{collective communication}
 \label{sec:precision-communication}
@@ -203,6 +230,24 @@ Two collectives moving identical aggregate bytes can exhibit starkly different w
 A collective's logical definition leaves its physical wire routing unspecified. Communication libraries such as NCCL dynamically select among ring, double-binary tree, hierarchical intra-node NVSwitch plus inter-node InfiniBand, or direct peer-to-peer algorithms based on buffer byte count and detected topology. Ring all-reduce achieves near-optimal bandwidth utilization on large buffers by circulating $2(P-1)/P$ times the tensor size per rank across $2(P-1)$ steps, yet its linear hop latency penalizes small messages at large $P$ compared to logarithmic trees. Performance analyses must therefore report the collective backend, intra- and inter-node link speeds, gradient bucket byte sizes, and empirical bus-bandwidth curves measured directly on the production cluster.
 
 Backward computation usually produces gradients in reverse layer order. Group them into buckets and start a reduction when a bucket is ready. Small buckets can begin early but require more launches. Large buckets amortize launch cost yet may leave a long transfer after computation ends. Compare the time from the last backward kernel to the end of the last required reduction. That exposed interval can shrink even if the total communication volume stays constant.
+
+In a ring with $P$ ranks, a reduce-scatter sends $P-1$ chunks of size $N/P$ per rank. An all-gather of the same logical tensor has the same send volume. Table~\ref{tab:collective-volumes} uses $N=64$ MiB and $P=4$. Count sends only. Adding receives to the same total would describe a different measurement.
+
+\begin{table}[htbp]
+\caption{Ideal ring traffic for one rank. The final row combines the first two phases and excludes protocol overhead.}\label{tab:collective-volumes}
+\TableSetup{6}
+\begin{tabular}{@{}L{.30}R{.23}R{.24}R{.23}@{}}
+\toprule
+\TableHead{Operation} & \TableHead{Send rounds} & \TableHead{MiB/round} & \TableHead{MiB sent} \\
+\midrule
+\RowKey{Reduce-scatter} & 3 & 16 & 48 \\
+\addlinespace[2pt]
+\RowKey{All-gather} & 3 & 16 & 48 \\
+\addlinespace[2pt]
+\RowKey{All-reduce} & 6 & 16 & 96 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Throughput Accounting}
 \index{model FLOPs utilization}\index{throughput}\index{pipeline bubble}

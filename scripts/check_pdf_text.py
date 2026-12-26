@@ -155,7 +155,7 @@ CHINESE = PdfSpec(
     path=BOOK_DIR / "book_zh.pdf",
     minimum_text_chars=50_000,
     required_markers=(
-        MarkerSpec("title", "大语言模型与生成式基础模型"),
+        MarkerSpec("title", "大语言模型 与生成式基础模型"),
         MarkerSpec("preface", "前言"),
         MarkerSpec("ethics note", "伦理与来源说明"),
         MarkerSpec("contents", "目录"),
@@ -165,7 +165,7 @@ CHINESE = PdfSpec(
         MarkerSpec("references", "参考文献", min_occurrences=2),
     ),
     ordered_markers=(
-        OrderedMarker("大语言模型与生成式基础模型"),
+        OrderedMarker("大语言模型 与生成式基础模型"),
         OrderedMarker("前言"),
         OrderedMarker("伦理与来源说明"),
         OrderedMarker("目录"),

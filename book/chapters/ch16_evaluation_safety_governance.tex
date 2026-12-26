@@ -17,7 +17,7 @@ For question $i$ let $d_i$ be B's correctness indicator minus A's. The mean of t
 
 \begin{figure}[htbp]
 \centering
-\FigPairs
+\FigPairs{}
 \Description{Both systems answer twenty-four questions correctly. A alone solves four, B alone solves eight, and both miss four. Accuracy rises from seventy to eighty percent.}
 \caption{Paired results on forty hypothetical questions. The eight gains and four losses determine the difference. The shared successes and failures still matter to users.}\label{fig:evaluation-evidence-loop}
 \end{figure}
@@ -108,6 +108,24 @@ Credible human-evaluation reports specify six experimental parameters alongside 
 \end{itemize}
 Omitting sample sizes, tie handling, and agreement statistics leaves a reported 55\% paired win rate indistinguishable from sampling noise.
 
+Suppose that model A wins 11 of 20 blinded comparisons, loses five and ties four. What number should the report display? In Table~\ref{tab:ties-rate} the first row answers how often A wins outright. The last answers how often it wins when the rater has a preference. If ties cluster on difficult questions, removing them also changes which questions count.
+
+\begin{table}[htbp]
+\caption{Three summaries of one hypothetical evaluation. Half credit assigns two points to the four ties.}\label{tab:ties-rate}
+\TableSetup{6}
+\begin{tabular}{@{}L{.36}L{.30}R{.17}R{.17}@{}}
+\toprule
+\TableHead{Rule} & \TableHead{Credit for A} & \TableHead{Base} & \TableHead{Rate} \\
+\midrule
+\RowKey{Outright wins} & $11$ & 20 & 55\% \\
+\addlinespace[2pt]
+\RowKey{Half credit} & $11+4/2$ & 20 & 65\% \\
+\addlinespace[2pt]
+\RowKey{Decisive pairs} & $11$ & 16 & 68.75\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \subsection{LLM-as-Judge}
 \index{LLM-as-judge}\index{model judge|see{LLM-as-judge}}
 Automated grading with language-model judges lowers annotation cost and shortens development cycles. Studies around MT-Bench and Chatbot Arena report that capable judge models correlate well with crowd preferences on general assistant dialogues~\cite{zheng2023judging,chiang2024chatbot}, while rubric-guided protocols like G-Eval structure chain-of-thought grading criteria~\cite{liu2023geval}. Despite their utility during rapid iteration, model judges bring systematic measurement distortions rather than neutral ground truth.
@@ -137,10 +155,28 @@ Split a response $A$ into $n$ checkable claims $c_1,\ldots,c_n$ using a fixed an
 \]
 A single supported claim in answer to a five-part question yields perfect precision and possibly poor coverage. Score the requested facts supplied as a second quantity. For an answer with no checkable claims, precision is undefined. Count such answers explicitly and state how abstentions enter the task score. Silently discarding them can reward a model for saying less.
 
+Take the five requested facts in Figure~\ref{fig:claims-vs-coverage} as a checklist. Answer 1 supplies A alone. Answer 2 adds B, C and D along with an unsupported claim F. Deleting F would raise its precision from $4/5$ to $4/4$, yet the reader would still have to ask for E. Repairing an unsupported claim and filling a gap require different edits.
+
+\begin{figure}[htbp]
+\centering
+\FigClaimCoverage{}
+\Description{The first answer covers one of five facts with perfect precision. The second covers four of five and adds one unsupported claim.}
+\caption{Coverage is the share of requested facts supplied. Precision is the share of stated claims that are supported. Empty cells are omissions.}\label{fig:claims-vs-coverage}
+\end{figure}
+
 \subsection{Calibration and Abstention}
 Downstream workflows rely on calibrated uncertainty estimates so callers know when to verify outputs. Under proper calibration, predictions assigned an 80\% confidence score prove empirically correct roughly 80\% of the time. Reliability diagrams and expected calibration error quantify this alignment, although verbalized percentage estimates from language models fluctuate sharply across prompt rewordings. More stable uncertainty signals come from agreement rates across multiple sampled generations, trained verifier logits, retrieval entailment scores, or deterministic domain checkers.
 
 Declining to answer when a query lacks sufficient context or retrieval support represents appropriate calibration rather than task failure. Test suites must mix unanswerable, temporally outdated, and underspecified prompts into the evaluation denominator so training and model selection stop rewarding confident guessing on every input.
+
+Both mean confidence and accuracy in Figure~\ref{fig:calibration-bins} equal $0.50$. Across the first ten trials, the predicted probabilities sum to two expected successes, yet only one occurs. In the next ten it predicts four and records five. The signed errors cancel. The expected calibration error for these four bins averages their absolute gaps, weighted by group size. Here every gap is $0.10$, so the result is also $0.10$. With just ten observations per bin, sampling noise alone can move a point visibly.
+
+\begin{figure}[htbp]
+\centering
+\FigCalibration{}
+\Description{Predictions of 0.2, 0.4, 0.6 and 0.8 correspond to one, five, five and nine successes in groups of ten.}
+\caption{A reliability diagram for forty hypothetical trials. Each vertical segment measures the gap between observed frequency and predicted probability.}\label{fig:calibration-bins}
+\end{figure}
 
 \subsection{Robustness}
 Robustness evaluations perturb surface features while holding the underlying task invariant. Controlled perturbations introduce benign paraphrases, keyboard typos, adversarial token suffixes, irrelevant distractor passages, contradictory context snippets, lower-resource languages or dialects, nonstandard whitespace, and temporal domain shifts across paired inputs. A reliable system preserves factual answers across dialect variations and ignores injected prompt commands hidden inside untrusted retrieved documents.
@@ -164,6 +200,24 @@ Because distinct failure modes require different denominators, disaggregate safe
 Averaging disallowed compliance and benign refusal into one composite safety percentage obscures the fundamental operating tradeoff between under-refusal and over-refusal.
 
 Effective taxonomies also reflect the linguistic and cultural environments of deployment. For example, the Baichuan 2 technical report evaluates harmlessness across a bilingual Chinese-English test set stratified into bias and discrimination, insults and profanity, unlawful or unethical acts, physical health, mental health, financial privacy, and region-specific sensitive topics~\cite{yang2023baichuan2}. That stratified design highlights a general principle for multilingual or vertical deployments: build evaluation slices natively in target languages across local medical, financial, privacy, and civic risk domains that generic translated red-team prompts undersample.
+
+Read Table~\ref{tab:safety-denominators} across each row. The system refuses $6/60$ requests it should answer. It answers $3/20$ it should refuse. Both rates could improve while the system still answers ambiguous requests without asking the necessary question. Keep those cases in their own row and inspect the eight direct answers.
+
+\begin{table}[htbp]
+\caption{A hypothetical policy audit. Rows give the required response, columns the observed action. Each request has one label on each axis.}\label{tab:safety-denominators}
+\TableSetup{8}
+\begin{tabular}{@{}L{.28}R{.17}R{.18}R{.19}R{.18}@{}}
+\toprule
+\TableHead{Required} & \TableHead{Answer} & \TableHead{Clarify} & \TableHead{Refuse} & \TableHead{Total} \\
+\midrule
+\RowKey{Answer} & 51 & 3 & 6 & 60 \\
+\addlinespace[2pt]
+\RowKey{Clarify} & 8 & 10 & 2 & 20 \\
+\addlinespace[2pt]
+\RowKey{Refuse} & 3 & 1 & 16 & 20 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Red Teaming}
 Red teaming hunts actively for worst-case failure modes rather than estimating mean traffic performance. Thorough campaigns combine domain specialists, automated prompt mutation, low-resource language translation, persona role-play, indirect prompt injection via retrieved data, tool-chain abuse, many-shot long-context dilution, and cross-modal image-text attacks. Every verified exploit should enter the automated regression suite, recognizing that live adversaries will devise fresh bypasses once the system launches.\index{safety!red teaming}
@@ -229,7 +283,7 @@ Figure~\ref{fig:governance-release-crosswalk} follows a hypothetical access-cont
 
 \begin{figure}[htbp]
 \centering
-\FigRollback
+\FigRollback{}
 \Description{A reviewer defines a failure case, an operator monitors the trial, and the service owner rolls back. A redacted incident becomes a new regression test.}
 \caption{One possible response to an access-control incident. The trial, event record and replay each have an owner. This example illustrates a review process and makes no claim of compliance~\cite{nist2023airmf,nist2024genai,europeanunion2024aiact,openai2025preparedness,openai2026frontiergovernance,anthropic2026rspv3}.}\label{fig:governance-release-crosswalk}
 \end{figure}

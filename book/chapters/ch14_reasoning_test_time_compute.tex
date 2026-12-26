@@ -17,7 +17,7 @@ Figure~\ref{fig:reasoning-budget-controller} gives a baseline. Each independent 
 
 \begin{figure}[htbp]
 \centering
-\FigPass
+\FigPass{}
 \Description{The probability of at least one success reaches 0.684 at four draws and 0.900 at eight. A random selection succeeds with probability 0.25 throughout.}
 \caption{Independent samples for one question with success probability 0.25 per draw. The upper curve counts any correct answer. Uniform selection returns an answer with unchanged success probability~\cite{deepseek2025r1,snell2024scaling,yang2025testtime}.}\label{fig:reasoning-budget-controller}
 \end{figure}
@@ -113,6 +113,15 @@ Implementation requires an environment interface: state serialization, legal act
 
 The risk is that searched traces are optimization results rather than faithful rationales. A trajectory may be useful for training even when it is not readable by humans. If the value model rewards plausibility or formatting, search amplifies those errors. Search-guided training should log failed branches, verifier disagreements, reward-parser failures, and cost curves, rather than only the final selected answer.
 
+In Figure~\ref{fig:vote-vs-score} three of five samples end in A, while the highest verifier score belongs to B. Grouping by final answer gives each draw one vote. Taking a maximum lets a single high-scoring draw determine the response. Without an independent key, the disagreement does not tell us which method was correct.
+
+\begin{figure}[htbp]
+\centering
+\FigVote{}
+\Description{Answers A, B, A, C and A receive scores 0.61, 0.95, 0.70, 0.36 and 0.54. A wins the vote. B has the highest individual score.}
+\caption{Five illustrative samples, aggregated in two ways. The outlines identify the majority answer and the answer with the highest individual score.}\label{fig:vote-vs-score}
+\end{figure}
+
 \section{Reinforcement Learning with Verifiable Rewards}
 \index{RLVR}\index{RLVR!verifiable reward}\index{verifiable reward}\index{math reasoning}\index{code execution}
 \subsection{Verifiable Rewards}
@@ -146,7 +155,7 @@ The four signed bars in Figure~\ref{fig:group-advantages} sum to zero. That is a
 
 \begin{figure}[htbp]
 \centering
-\FigGroup
+\FigGroup{}
 \Description{One positive advantage of the square root of three balances three negative advantages, each minus one over the square root of three.}
 \caption{Group normalization for one success in four attempts. The calculation uses the population standard deviation and omits the small stabilizer for this nonconstant group.}\label{fig:group-advantages}
 \end{figure}
@@ -218,6 +227,15 @@ A practical router estimates difficulty and chooses among strategies:
     \{\text{direct},\text{CoT},\text{self-consistency},\text{tool},\text{human}\}.
 \]
 The router requires evaluation. If it sends too many prompts to expensive reasoning, cost explodes. If it misses hard prompts, accuracy suffers. If it routes safety-sensitive prompts to free-form reasoning without constraints, risk increases.
+
+Twelve generated tokens can be arranged in more than one way. The right side of Figure~\ref{fig:work-and-span} pays for the shared prefix once and adds three continuations of three tokens each. It needs six sequential steps given enough parallel capacity. A system that recomputes the prefix for each continuation does eighteen token evaluations instead.
+
+\begin{figure}[htbp]
+\centering
+\FigBranchBudget{}
+\Description{Twelve serial tokens form a winding path on the left. Three shared tokens lead to three branches of three tokens each on the right. Both use twelve tokens.}
+\caption{Total work and longest dependency chain in two idealized computations. The drawing omits proposal, synchronization and verification time.}\label{fig:work-and-span}
+\end{figure}
 
 \section{Frontier Reasoning Systems}
 \index{reasoning system}\index{test-time compute!frontier systems}\index{tool-augmented reasoning}\index{deliberation}
@@ -292,6 +310,24 @@ Reasoning benchmarks should include boundary cases:
     \item Safety-sensitive tasks where the correct behavior is refusal or redirection.
 \end{itemize}
 These cases distinguish deliberation from verbose pattern completion.
+
+There is a second denominator in Table~\ref{tab:coverage-selection}. Selection accuracy on covered items divides the number of correct returns by the number of questions that had a correct candidate. At eight draws the oracle could solve eighty items but the selector solves only forty-eight. Inspect the thirty-two missed opportunities before buying another round of samples.
+
+\begin{table}[htbp]
+\caption{An illustrative set of 100 problems. Each larger candidate pool includes the smaller one. Coverage rises even as the final success count falls in the last row.}\label{tab:coverage-selection}
+\TableSetup{8}
+\begin{tabular}{@{}L{.22}R{.18}R{.21}R{.19}R{.20}@{}}
+\toprule
+\TableHead{Draws} & \TableHead{Covered} & \TableHead{Returned correct} & \TableHead{Selection rate} & \TableHead{End to end} \\
+\midrule
+\RowKey{1} & 40 & 40 & 100\% & 40\% \\
+\addlinespace[2pt]
+\RowKey{4} & 70 & 56 & 80\% & 56\% \\
+\addlinespace[2pt]
+\RowKey{8} & 80 & 48 & 60\% & 48\% \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Implementation Notes}
 \index{verifier stack}\index{test-time compute!verifier stack}\index{sampling budget}

@@ -51,7 +51,7 @@ Figure~\ref{fig:data-pipeline-manifest} previews a second source of leakage. The
 
 \begin{figure}[htbp]
 \centering
-\FigPacking
+\FigPacking{}
 \Description{The packed row contains a, b, end, c, d, end. Four targets remain. Two triangular blocks in the attention mask prevent either document from reading the other.}
 \caption{Two documents share a row. Dark cells mark visible keys. The first end marker is a target for the preceding token, yet the prediction across the boundary is excluded from the loss.}\label{fig:data-pipeline-manifest}
 \end{figure}
@@ -68,7 +68,7 @@ Count adjacent pairs in Figure~\ref{fig:bpe-merges} without crossing word bounda
 
 \begin{figure}[htbp]
 \centering
-\FigMerges
+\FigMerges{}
 \Description{Three occurrences of low, one of lower and two of new start with twenty characters. The two merges leave sixteen then twelve tokens.}
 \caption{Two within-word BPE merges on six word occurrences. The totals weight each displayed row by its frequency. Spaces and end markers are excluded.}\label{fig:bpe-merges}
 \end{figure}
@@ -88,6 +88,24 @@ A vocabulary of size $V$ indexes an embedding table of shape $V\times d_{\mathrm
 Before launching a training run, test the tokenizer as a round-trip mapping from strings to IDs and back. Include empty inputs, pure whitespace, accented names, Python indentation, emoji sequences, malformed UTF-8 byte sequences, markup tags, and reserved control tokens. Document whether the tokenizer or the data loader appends beginning-of-sequence (BOS), end-of-sequence (EOS), padding, and role delimiters. When both layers silently insert BOS or EOS markers, duplicated boundary tokens shift target alignments by one position and distort early loss curves.
 
 Classroom BPE scripts clarify the merge loop, yet their assumptions differ sharply from production byte-level pipelines. A pedagogical word-level script often lowercases input, splits on punctuation, reserves \texttt{SOW}, \texttt{EOW}, \texttt{UNK}, and \texttt{PAD} symbols, and pads every sentence to a uniform width. Production GPT-style tokenizers preserve case, encode arbitrary byte sequences without an unknown-token branch, and feed variable-length documents into continuous packed streams. Technical documentation should state the tokenizer algorithm, normalization steps, special-token insertion rules, and whether decoding reconstructs the exact input bytes.
+
+Table~\ref{tab:token-rate} keeps the text fixed and changes the segmentation. A third fewer tokens need not imply a better model. To compare predictive fit, sum the log losses for the same text under each reversible encoding and divide by the number of original bytes. Keep boundary symbols and normalization conventions explicit.
+
+\begin{table}[htbp]
+\caption{Three hypothetical loss records for the same 120-byte passage. A and B assign equal total loss despite different token counts.}\label{tab:token-rate}
+\TableSetup{6}
+\begin{tabular}{@{}L{.26}R{.22}R{.24}R{.28}@{}}
+\toprule
+\TableHead{Encoding} & \TableHead{Tokens} & \TableHead{Nats/token} & \TableHead{Nats/byte} \\
+\midrule
+\RowKey{A} & 60 & 1.20 & 0.60 \\
+\addlinespace[2pt]
+\RowKey{B} & 40 & 1.80 & 0.60 \\
+\addlinespace[2pt]
+\RowKey{C} & 48 & 1.25 & 0.50 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Corpus Construction and Mixtures}
 \index{data mixture}\index{deduplication}\index{data filtering}\index{data!filtering}\index{licensing}\index{data!licensing}
@@ -109,6 +127,15 @@ Exact matching finds repeated byte strings or repeated normalized strings, depen
 
 \paragraph{Implementation note.}
 Record filter outcomes as structured columns rather than transient console messages. Attaching boolean flags such as \texttt{is\_language\_ok}, \texttt{is\_quality\_ok}, \texttt{is\_dedup\_kept}, and \texttt{is\_eval\_overlap} to a document metadata table preserves a complete audit trail. Engineers can then inspect dropped records, measure filter overlap, or rebuild a new corpus mixture without re-running expensive classifiers over terabytes of text.
+
+When a loader draws equally from two sources, what does it count? Figure~\ref{fig:document-shares} follows a short and a long document into the same batch. To draw half the tokens from the short source while reading whole documents, sample nine short documents for every long one, assuming these lengths stay fixed.
+
+\begin{figure}[htbp]
+\centering
+\FigCorpusShares{}
+\Description{Two equal shares by document count become ten percent and ninety percent by token count. A short document contains one hundred tokens and a long one nine hundred.}
+\caption{Documents have equal weight in the first bar. In the second, the 900-token document supplies nine times as many training positions.}\label{fig:document-shares}
+\end{figure}
 
 \section{Packing Text into Training Sequences}
 \index{sequence packing}\index{attention mask}\index{label masking}\index{label masking!packed sequences}\index{packed sequence}
@@ -166,6 +193,15 @@ Quantitative accounting connects corpus curation directly to optimization dynami
   m_i = (D_i, p_i, E_i, r_i, q_i, c_i),
 \end{equation}
 tracking available unique tokens $D_i$, token sampling share $p_i$, expected tokens drawn $E_i=Sp_i$ across a budget of $S$ total training tokens, expected epoch repeat factor $r_i=E_i/D_i$, quality tier $q_i$, and benchmark-overlap indicator $c_i$. Inspecting the repeat factor $r_i$ reveals hidden memorization hazards early. While a small, verified theorem-proving set often warrants upsampling, pushing $r_i$ across dozens of passes inflates validation metrics on similar templates while encouraging verbatim recall during deployment. Expressing corpus mixtures through these explicit counts keeps data design grounded in the same token budgets used for scaling and compute planning.
+
+A held-out file may still have a close relative in training. In Figure~\ref{fig:split-families}, the web page and its printable copy have different bytes, and the translation shares few literal strings with either. A source identifier can keep the three together even when text matching alone misses the relationship.
+
+\begin{figure}[htbp]
+\centering
+\FigLineage{}
+\Description{Files A, B and C share an underlying manual and are assigned to training as one group. File D belongs to the other manual and is reserved for testing.}
+\caption{An illustrative family-level split. A web page, its printable copy and a translation stay together. The test document comes from a separate manual.}\label{fig:split-families}
+\end{figure}
 
 \section{Key Terms}
 \label{sec:chapter-two-key-terms}

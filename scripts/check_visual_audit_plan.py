@@ -209,12 +209,12 @@ def check_note(
         "make visual-smoke-check",
         "make visual-audit",
         "/tmp/llm_book_visual_audit",
-        "543 PNG",
-        "English pages 2, 4, 6, 16, 18, 26, 38, 48, 100, 116, 138, 150, 194, 238, and 246",
+        "608 PNG",
+        "English pages 2, 4, 6, 16, 18, 28, 40, 42, 54, 66, 114, 130, 132, 144, 158, 172, 244, and 280",
         "Current Rendered Text Fingerprints",
-        "15 expected blank visual pages",
+        "18 expected blank visual pages",
         "2 visual-audit page ranges",
-        "543 visual-audit PNGs",
+        "608 visual-audit PNGs",
     )
     for snippet in required_snippets:
         if snippet not in text:

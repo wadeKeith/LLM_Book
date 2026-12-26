@@ -80,7 +80,7 @@ Figure~\ref{fig:inference-serving-loop} shows two six-token requests in a pool o
 
 \begin{figure}[htbp]
 \centering
-\FigPaging
+\FigPaging{}
 \Description{Two six-token requests occupy four physical blocks with four slots each. A uses blocks two then zero. B uses blocks one then three.}
 \caption{A worked example of paged KV storage. Logical order follows each request's block list. Four slots remain unused, but no whole block is available for a third request~\cite{kwon2023efficient}.}\label{fig:inference-serving-loop}
 \end{figure}
@@ -109,6 +109,15 @@ Table~\ref{tab:serving-bottlenecks} summarizes how different factors affect syst
 \end{tabular}
 \end{table}
 
+Request A needs one two-millisecond decode step. Request B needs twelve milliseconds of prefill. In Figure~\ref{fig:prefill-timing} splitting the prefill lets A finish after six milliseconds instead of fourteen. The device remains busy for the same total time. A real scheduler also pays a switching cost, which the example deliberately sets to zero.
+
+\begin{figure}[htbp]
+\centering
+\FigServiceMix{}
+\Description{A finishes at fourteen, six or two milliseconds depending on whether it follows the full prefill, a four-millisecond piece, or no prefill. Each schedule lasts fourteen milliseconds.}
+\caption{Three schedules for the same two requests. The thin vertical mark indicates when A receives its next token.}\label{fig:prefill-timing}
+\end{figure}
+
 \section{Memory Management and Admission Control}
 \index{paged attention}\index{KV cache!paged attention}\index{admission control}\index{memory fragmentation}
 \label{sec:serving-memory-admission}
@@ -119,6 +128,15 @@ Memory fragmentation poses an immediate operational hazard in long-running servi
 
 Cache retention and eviction policies must align directly with application product semantics and security boundaries. Stateless single-turn completion endpoints can reclaim KV-cache blocks immediately after streaming the final output token. Multi-turn conversational services often retain session prefixes in device or host memory for a brief time-to-live window to avoid redundant prefill computation on follow-up user turns. In retrieval-augmented applications where fetched documents or tool outputs vary across turns, prefix-matching logic must verify exact token-by-token identity before reusing cached states. Finally, in multi-tenant or privacy-regulated deployments, cache retention duration and strict cryptographic or physical tenant isolation govern data security alongside serving latency.
 
+In Figure~\ref{fig:prefix-history} the two requests share blocks P and Q. Their next blocks differ. At the later suffix S a higher layer can already encode that difference. A cache hit therefore requires the relevant computational context to agree, including prior tokens, positions and model state. Matching the bytes of S alone is insufficient.
+
+\begin{figure}[htbp]
+\centering
+\FigPrefixCache{}
+\Description{The shared prefix P and Q branches into A and B. Both branches end in the text S, but the two suffix caches are computed from different prefixes.}
+\caption{Two requests diverge after Q. Equality of the suffix strings does not guarantee equality of their layerwise keys and values.}\label{fig:prefix-history}
+\end{figure}
+
 \section{Quantization and Compression}
 \index{inference quantization}\index{quantization!inference}\index{weight-only quantization}\index{KV cache!quantization}
 \label{sec:serving-quantization}
@@ -128,6 +146,15 @@ Accelerator memory capacity and off-chip memory bandwidth frequently dominate to
 Model quantization involves multiple interdependent engineering parameters rather than a single precision setting. Practitioners must choose target bit widths, per-tensor versus per-channel scaling factors, quantization group sizes, representative calibration datasets, activation outlier treatments, custom GPU kernel implementations, and hardware platforms with native low-precision arithmetic units. Deploying a 4-bit weight checkpoint without fused dequantization kernels reduces memory consumption yet often slows down token generation relative to FP16 baselines. Furthermore, calibrating quantization scales on generic web text while omitting source code, mathematical reasoning, multilingual passages, or long-context sequences frequently conceals sharp task-specific accuracy degradations.
 
 Run one comparison at fixed batch size and a second at each model's feasible batch size. The first isolates the speed of low-precision computation. The second includes the capacity gained by storing fewer bytes. Keep prompt and output lengths, hardware and task scoring fixed. In particular, test the exact strings and numerical fields that the application needs to preserve.
+
+A uniform quantizer stores an integer and a scale. At the marked point in Figure~\ref{fig:quantization-grid}, dividing $0.70$ by $0.5$ gives $1.4$, which rounds to one. Multiplying by the scale reconstructs $0.50$. A smaller step lowers the worst rounding error within range, but also reduces the range if the number of codes is fixed.
+
+\begin{figure}[htbp]
+\centering
+\FigQuantSteps{}
+\Description{A staircase with five levels approximates the diagonal. The marked input of 0.70 is represented as 0.50, with an absolute error of 0.20.}
+\caption{A scalar quantizer with step size 0.5. The diagonal represents exact reconstruction. The vertical gap measures rounding error away from ties.}\label{fig:quantization-grid}
+\end{figure}
 
 \section{Speculative and Parallel Decoding}
 \index{speculative decoding}\index{decoding!speculative}\index{draft model}\index{verification}
@@ -179,7 +206,7 @@ Figure~\ref{fig:serving-accelerator-map} shows a greedy verification step. The d
 
 \begin{figure}[htbp]
 \centering
-\FigVerify
+\FigVerify{}
 \Description{The draft proposes A B C D. The target selects A B X through the first mismatch. Only A B X enters the new prefix.}
 \caption{Greedy speculative decoding with a fixed tie rule. The target accepts A and B, replaces C with X, and discards the suffix conditioned on C. Exact stochastic sampling requires a separate correction~\cite{dao2022flashattention,kwon2023efficient,leviathan2023fast,cai2024medusa,fu2024lookahead}.}\label{fig:serving-accelerator-map}
 \end{figure}
@@ -247,6 +274,26 @@ Return to the 32-layer decoder with eight KV heads, head width 128 and two bytes
 With $40\times2^{30}$ bytes available, the ideal pool holds 327,680 token positions. That is 80 conversations of 4,096 tokens or 20 of 16,384. A mixed pool can hold 40 short and 10 long conversations at those same lengths. All three allocations fill it exactly. None reserves space for the next token.
 
 For a simple admission rule, reserve 512 additional positions for every short request. The capacity falls to $\lfloor327{,}680/4{,}608\rfloor=71$ such requests before overhead. This bound assumes no prefix sharing, no eviction and full allocation of the reservation. It says nothing about the latency at 71 concurrent requests. Measure that with the target arrival process.
+
+The preceding capacity bound assumes that cache space can be reserved in individual positions. Table~\ref{tab:reservation-sweep} changes only the output allowance for a prompt of 4,096 tokens. Divide 327,680 by the per-request reservation and round down. The remainder can serve a shorter request only if the admission policy allows a different size.
+
+\begin{table}[htbp]
+\caption{Illustrative capacity of a 40 GiB cache with 128 KiB per token. The first row is a storage bound with no room for generation.}\label{tab:reservation-sweep}
+\TableSetup{6}
+\begin{tabular}{@{}L{.26}R{.25}R{.22}R{.27}@{}}
+\toprule
+\TableHead{New tokens} & \TableHead{Slots/request} & \TableHead{Requests} & \TableHead{Slots left} \\
+\midrule
+\RowKey{0} & 4,096 & 80 & 0 \\
+\addlinespace[2pt]
+\RowKey{512} & 4,608 & 71 & 512 \\
+\addlinespace[2pt]
+\RowKey{1,024} & 5,120 & 64 & 0 \\
+\addlinespace[2pt]
+\RowKey{2,048} & 6,144 & 53 & 2,048 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Implementation Notes}
 \index{observability}\index{deployment checklist}

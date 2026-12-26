@@ -39,7 +39,7 @@ CITE_RE = re.compile(
 )
 REF_RE = re.compile(r"\\(?:ref|pageref|autoref|eqref)\{([^{}]+)\}")
 UNRESOLVED_RE = re.compile(r"\b(?:TODO|FIXME|TBD|XXX)\b|\?\?\?|待补|[Cc]itation needed|[Cc]ite needed")
-SOURCE_LEAK_RE = re.compile(r"\\(?:cite|ref|index|label|Description)\b")
+SOURCE_LEAK_RE = re.compile(r"\\(?:cite|ref|index|label|Description|item)\b")
 
 
 @dataclass(frozen=True)
@@ -481,6 +481,11 @@ MATH_COMMANDS = frozenset(
 
 
 def tex_text(text: str) -> str:
+    # A source paragraph may contain a list. Preserve its items as separate lines.
+    items = re.split(r"\\item\s+", text)
+    if len(items) > 1:
+        return r"\par\noindent\textbullet\enspace ".join(tex_text(item) for item in items)
+
     # Keep inline formulas intact. Escaping the whole paragraph used to turn
     # the gradient of the loss into a literal string and merge its symbols.
     chunks = re.split(r"(\$[^$\n]+\$)", text)

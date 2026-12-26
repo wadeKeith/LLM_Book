@@ -96,7 +96,7 @@ The small projection in Figure~\ref{fig:lora-factors} is a counterexample to the
 
 \begin{figure}[htbp]
 \centering
-\FigFactors
+\FigFactors{}
 \Description{A six by four matrix has twenty-four entries. A six by two factor and a two by four factor have twelve and eight entries.}
 \caption{A six-by-four update written as two factors, with unit scaling. Each square represents one scalar parameter. The base projection is omitted from both counts.}\label{fig:lora-factors}
 \end{figure}
@@ -111,7 +111,7 @@ Figure~\ref{fig:lora-low-rank-path} uses column vectors. The lower path maps the
 
 \begin{figure}[htbp]
 \centering
-\FigLoRA
+\FigLoRA{}
 \Description{The input branches into a frozen projection and two trainable factors A and B. The scaled low-rank output is added to the frozen result.}
 \caption{The low-rank path first reduces the input to $r$ coordinates and then returns it to the output width. Only the two lower matrices are trained in this example.}\label{fig:lora-low-rank-path}
 \end{figure}
@@ -125,6 +125,15 @@ Token embedding tables and the language-model output head also operate as linear
 Chinese LLaMA adaptation demonstrates that LoRA need not be limited to two attention matrices. In that application, LoRA addressed attention and MLP updates while simultaneously training resized embeddings and the LM head to support new vocabulary~\cite{cui2023efficient}. The design requires separating decisions about which weights stay frozen, which paths are trainable, and which dense matrices move. Clear documentation of these three choices is necessary when multiple adapters might be applied sequentially.
 
 With dropout disabled and in exact arithmetic, the two paths can be replaced by $W_{\mathrm{merged}}=W_0+(\alpha/r)BA$. Test this identity on a fixed input in evaluation mode before exporting the merged weights. Finite-precision rounding changes the result slightly. Adding the update to an already merged base a second time changes it systematically. Store the base revision with the factors.
+
+Count the adjustable entries in Figure~\ref{fig:rank-one-values}. Three numbers in $B$ and four in $A$ specify twelve updates. The missing freedom is visible in the rows. Doubling the first entry of $A$ changes the entire first column of the product. An arbitrary dense update could change just one cell.
+
+\begin{figure}[htbp]
+\centering
+\FigOuterProduct{}
+\Description{A column with entries one, two and minus one multiplies the row one, minus one, two and zero. Every row of the product is a multiple of this same row.}
+\caption{A rank-one update with unit scaling. All nonzero rows are multiples of the same vector. Signed entries give both direction and magnitude.}\label{fig:rank-one-values}
+\end{figure}
 
 \section{QLoRA and Quantized Training}
 \index{QLoRA}\index{QLoRA!NF4}\index{QLoRA!double quantization}\index{quantization}\index{NF4}\index{double quantization}
@@ -155,6 +164,15 @@ Low-bit model loading also establishes a hardware placement contract across devi
 
 A quantization configuration controls which modules use low-bit storage and which remain in a higher-precision format~\cite{huggingface2026peftquantization}. Verify the loaded dtypes, confirm that only the intended factors and optional heads have gradients, and compare the frozen quantized model with the original before tuning. Without that first comparison a loss due to quantization can be mistaken for a failure of the adapter.
 
+A four-bit weight can occupy more than four bits on average. Figure~\ref{fig:quant-scale-cost} assumes one uncompressed 32-bit scale per group of $g$ weights and no other metadata. The rate is $4+32/g$ bits per weight. A larger group spreads the scale cost more widely, but makes more values share one range.
+
+\begin{figure}[htbp]
+\centering
+\FigScaleCost{}
+\Description{The base code always costs four bits. As group size increases from sixteen to one hundred twenty-eight, total bits per weight decrease from six to four and a quarter.}
+\caption{A simple storage model for complete groups. This calculation omits double quantization, alignment padding and zero points.}\label{fig:quant-scale-cost}
+\end{figure}
+
 \section{Choosing Rank, Targets, and Hyperparameters}
 \index{hyperparameter tuning}\index{fused QKV}\index{target module}
 \label{sec:rank-target-hyperparameters}
@@ -168,6 +186,26 @@ Learning rates for adapters are generally higher than for full fine-tuning becau
 Reuse the label and boundary tests from instruction tuning. A frozen base can still be trained through a misaligned target. Before a large run, inspect the first nonzero gradient on each factor, the count of active labels and the result of disabling all adapters. The last check should recover the chosen frozen baseline, which may itself be quantized.
 
 Production QLoRA supervised fine-tuning scripts expose these data-handling contracts through explicit flags. Pipelines frequently enforce separate truncation budgets for prompt and response segments, while a boolean \texttt{train\_on\_source} parameter controls whether prompt tokens contribute to the cross-entropy loss or receive an ignore index. Length-grouped batch sampling alters both peak memory allocation and token throughput, requiring explicit documentation on the experimental run card. Saving adapter-only checkpoints introduces an additional reproducibility hazard during training interruptions. If a resumed job reloads the saved low-rank weights without restoring the optimizer moments and learning-rate scheduler state, the subsequent optimization trajectory diverges from an uninterrupted run. Consequently, technical reports must state whether optimizer states, scheduler counters, random number generator states, modified tokenizer files, and adapter weights all persist intact across checkpoint save-and-resume cycles.
+
+Use $r=8$ for a single layer in Table~\ref{tab:adapter-target-counts}. An input width of 4,096 and an output width of 1,024 require only $8(4096+1024)$ factor entries. Applying the square-matrix shortcut to every projection would overcount the key and value updates in a grouped-query decoder.
+
+\begin{table}[htbp]
+\caption{One rank-eight adapter per listed projection. Counts exclude biases and the frozen weights.}\label{tab:adapter-target-counts}
+\TableSetup{6}
+\begin{tabular}{@{}L{.32}R{.19}R{.23}R{.26}@{}}
+\toprule
+\TableHead{Projection} & \TableHead{Input} & \TableHead{Output} & \TableHead{Trainable} \\
+\midrule
+\RowKey{Query} & 4,096 & 4,096 & 65,536 \\
+\addlinespace[2pt]
+\RowKey{Value} & 4,096 & 1,024 & 40,960 \\
+\addlinespace[2pt]
+\RowKey{MLP expansion} & 4,096 & 11,008 & 120,832 \\
+\addlinespace[2pt]
+\RowKey{MLP contraction} & 11,008 & 4,096 & 120,832 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Systems Costs and Deployment}
 \index{adapter serving}\index{adapter!serving}\index{adapter merging}\index{adapter!merging}\index{multi-tenant serving}

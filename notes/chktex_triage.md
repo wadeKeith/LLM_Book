@@ -1,6 +1,6 @@
 # ChkTeX Triage
 
-Date: 2026-12-25
+Date: 2026-12-26
 
 ## Scope
 
@@ -15,11 +15,11 @@ The Chinese readable edition is excluded from this automated pass because mixed 
 ## Current Distribution After Fixes
 
 ```text
-1     38   Command terminated with space.
+1     4    Command terminated with space.
 2     0  Non-breaking space (`~') should have been used.
 12    0    Interword spacing (`\ ') should perhaps be used.
 13    12   Intersentence spacing (`\@') should perhaps be used.
-24    320  Delete this space to maintain correct pagereferences.
+24    322  Delete this space to maintain correct pagereferences.
 38    4    You should not use punctuation in front of quotes.
 44    0    User Regex: use booktabs rules.
 ```
@@ -50,4 +50,4 @@ make chktex-review
 
 The latest `make chktex-budget-check`, `make chktex-focused-check`, and `make chktex-review` runs produce no budget or focused-warning failures after the house-style mutes.
 
-The latest `make chktex-triage-check` run confirmed 7 ChkTeX triaged warning classes and 374 current ChkTeX warning hits: `1:38/45`, `2:0/278`, `12:0/4`, `13:12/17`, `24:320/366`, `38:4/9`, and `44:0/0`.
+The latest `make chktex-triage-check` run confirmed 7 ChkTeX triaged warning classes and 342 current ChkTeX warning hits: `1:4/45`, `2:0/278`, `12:0/4`, `13:12/17`, `24:322/366`, `38:4/9`, and `44:0/0`.

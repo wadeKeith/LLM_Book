@@ -41,7 +41,7 @@ Figure~\ref{fig:domain-adaptation-loop} follows the printer example through thre
 
 \begin{figure}[htbp]
 \centering
-\FigDiagnosis
+\FigDiagnosis{}
 \Description{Supply the correct passage, allow a plain answer, then paraphrase a term if needed. Each recovery points to a different follow-up test.}
 \caption{Three probes for one wrong answer. A recovery identifies a useful next comparison. It does not establish a unique cause.}\label{fig:domain-adaptation-loop}
 \end{figure}
@@ -71,6 +71,15 @@ Baichuan 2 demonstrates the benefits of training a multilingual model from scrat
 
 Evaluate multilingual models by slicing performance data. Aggregated scores can obscure poor results in specific languages, text types, or colloquial contexts. Include perplexity, instruction following, and cross-lingual transfer in your tests. Also verify performance on culturally specific references and safety tasks designed by native speakers.
 
+Suppose an identifier that once occupied three tokens receives a new vocabulary entry. In Figure~\ref{fig:vocabulary-extension} the old IDs are untouched, yet the sequence is now shorter. Positions following the identifier shift by two. Compare the new row, the decoded string and the first position after the identifier before reusing any stored input features.
+
+\begin{figure}[htbp]
+\centering
+\FigVocabularyRows{}
+\Description{A new row numbered six is appended. The identifier AB-12 used to take token IDs two, four and five and is now encoded by a single ID.}
+\caption{An illustrative extension from six to seven rows. Three previous pieces become one token when the tokenizer selects the new entry.}\label{fig:vocabulary-extension}
+\end{figure}
+
 \section{Continual Pretraining}
 \index{continual pretraining}\index{replay data}\index{catastrophic forgetting}
 \label{sec:continual-pretraining}
@@ -93,6 +102,15 @@ Practitioners should avoid using continual pretraining to inject private records
 Biomedical models demonstrate both the potential and limitations of domain specialization. BioGPT trained on large scientific corpora to assist with biomedical text generation~\cite{luo2022biogpt}. While this improves terminology, it does not substitute for clinically validated medical decision support systems. Distinguish linguistic competence from medical safety.
 
 Multi-stage medical fine-tuning pipelines demonstrate why data provenance requires strict tracking across training phases. A typical pipeline might consume encyclopedia articles and medical textbooks during continual pretraining, process doctor-patient dialogues during supervised fine-tuning, and compare human physician responses against model drafts during reward modeling. Because these datasets serve distinct statistical purposes, engineers cannot treat them as interchangeable text sources. Technical documentation must specify which corpus feeds each stage, clarify whether engineers partitioned examples by source document, patient case, timestamp, or random row index, and verify whether adjacent chunks from a single textbook or dialogue cross the partition boundary. While a random 5 percent validation split helps monitor training loss curves, it offers weak evidence that a medical system will generalize safely during clinical deployment.
+
+Keep the two models fixed and change only the evaluation mixture. In Figure~\ref{fig:mixture-crossing}, model A has domain and replay losses of 1 and 2.5, respectively. For B they are 2 and 1.5. The curves cross at equal shares. No training has occurred between the endpoints of either curve, so the plot alone cannot identify the best training mixture.
+
+\begin{figure}[htbp]
+\centering
+\FigReplayMix{}
+\Description{Model A has a descending loss line and B an ascending line. The two lines cross at a domain share of one half, reversing the ranking.}
+\caption{Illustrative expected losses in nats per token for two frozen models. At equal shares both score 1.75.}\label{fig:mixture-crossing}
+\end{figure}
 
 \section{Supervised Domain Tuning}
 \index{domain tuning}\index{task data}\index{label quality}
@@ -127,7 +145,7 @@ In Figure~\ref{fig:date-fixture}, orders A and B alone cannot distinguish the tw
 
 \begin{figure}[htbp]
 \centering
-\FigDates
+\FigDates{}
 \Description{Order A starts and ends in April. Order B starts and ends in May. Order C starts in April and ships in May.}
 \caption{Three fictional orders distinguish two plausible queries. The third record is the smallest addition that exposes a filter on the wrong date.}\label{fig:date-fixture}
 \end{figure}
@@ -143,6 +161,24 @@ Retrieval-augmented generation and parametric fine-tuning address fundamentally 
 Clinical question-answering architectures illustrate how retrieval and generation interact in practice. In such a pipeline, a curated knowledge base indexes historical patient cases, clinical guidelines, and approved reference manuals, allowing a dense retriever to fetch candidate passages, a cross-encoder reranker to filter for high precision, and a language model to draft an answer grounded in the surviving evidence. This modular design allows administrators to update clinical documents immediately without retraining neural weights, while producing an explicit audit log of the exact passages presented during generation. Nevertheless, modularity introduces distinct component failure modes because the retriever can overlook critical guidelines, the reranker can favor lexical overlap over decisive clinical distinctions, and the generator can extrapolate beyond the supplied text. Chapter~\ref{ch:retrieval-tools-agents} analyzes these retrieval pipeline failures and their mitigation strategies in detail.
 
 Train models to use retrieved content, but discourage the invention of sources. If relevant information is unavailable, the model should indicate that it cannot provide a response. In critical domains, a fluent answer is worthless if it lacks verifiable support.
+
+Before scheduling a training job, identify what went stale. In Table~\ref{tab:update-choice} the same assistant fails for three different reasons. Test the cheapest reversible change on held-out examples before combining interventions. If two changes are made together, it is harder to learn which one fixed the original error.
+
+\begin{table}[htbp]
+\caption{A revised manual, a response schema and an unfamiliar term call for different first tests.}\label{tab:update-choice}
+\TableSetup{4}
+\begin{tabular}{@{}L{.27}L{.36}L{.37}@{}}
+\toprule
+\TableHead{Failure} & \TableHead{First intervention} & \TableHead{Test of the explanation} \\
+\midrule
+\RowKey{Old limit} & Supply the new clause in context. & Change just the number and check whether the answer follows. \\
+\addlinespace[2pt]
+\RowKey{Wrong field} & Keep the evidence and relax the schema. & Compare the extracted value before parsing. \\
+\addlinespace[2pt]
+\RowKey{Rare term} & Supply a definition using familiar words. & Compare paraphrases with the same meaning. \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Safety and Governance in Domains}
 \index{privacy}\index{data residency}\index{audit log}\index{domain safety}

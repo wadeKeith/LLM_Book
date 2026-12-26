@@ -1,6 +1,6 @@
 # Index Audit
 
-Date: 2026-05-25
+Date: 2026-12-26
 
 ## Purpose
 
@@ -45,4 +45,6 @@ The target rebuilds both PDFs through `make all`, then checks the English source
 
 ## Latest Result
 
-The latest `make index-check` run passed with 646 source index entries, 485 main terms, 31 `see` aliases, 17/17 required index topic paths, 7/7 required parent subentry groups, 4/4 maximum repeated source index path, 0 source index paths over repeat budget, 0 index style errors, a minimum of 21 entries in each English chapter, and a `makeindex` log with 646 accepted entries, 0 rejected entries, and 0 warnings. The rendered-index pass found 6 rendered index pages, 311 nonempty rendered index body lines, 34/34 rendered index required terms, and 31/31 rendered index see aliases.
+DeepThinkVLA and SimpleMemVLA are indexed by name. The vision-language-action model entry also points to hybrid decoding and visual memory.
+
+The latest `make index-check` run passed with 650 source index entries, 487 main terms, 31 `see` aliases, 17/17 required index topic paths, 7/7 required parent subentry groups, 4/4 maximum repeated source index path, 0 source index paths over repeat budget, 0 index style errors, a minimum of 21 entries in each English chapter, and a `makeindex` log with 650 accepted entries, 0 rejected entries, and 0 warnings. The rendered-index pass found 6 rendered index pages, 317 nonempty rendered index body lines, 34/34 rendered index required terms, and 31/31 rendered index see aliases.
