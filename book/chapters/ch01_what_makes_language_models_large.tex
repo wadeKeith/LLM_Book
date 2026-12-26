@@ -160,7 +160,9 @@ A miniature evaluation in Table~\ref{tab:candidate-accounting} assigns one point
 
 Part I follows a document from its source to the targets used for training. Part II follows those targets through a Transformer, an optimizer and a distributed training run, then follows a request through a serving system. Part III asks what to change when a pretrained model fails a particular user. Part IV examines retrieval, tools, preference learning, reasoning, multimodal generation and evaluation.
 
-A reader building a decoder can start with the two shifted rows above and follow them through Chapters 2--8. A reader evaluating an assistant can begin with the four runs in Figure~\ref{fig:llm-lifecycle-stack}, then use Chapters 11, 12, 14 and 16 to decide which intervention deserves credit. Both paths lead to the same experiment record in the appendix.
+For a route through the mathematics, start with the seven symbols in Section~\ref{sec:manual-row}. In Chapter 3, compute which symbol receives half the attention. Chapter 4 turns that number into two different probabilities for the same answer. Chapters 5--8 change the head layout, update one parameter, split the work and reuse a prefix. Keep the original row nearby. An off-by-one error in its fourth column will spoil several later calculations.
+
+For a route through the evidence, start with the four runs in Figure~\ref{fig:llm-lifecycle-stack}. Ask what a correct answer establishes when the manual agrees with the model. The experiment in Section~\ref{sec:manual-notice} makes them disagree. By Chapter 17 you will have a short report whose central claim another reader can try to disprove.
 
 \section{How to Read a Model Report}
 \index{primary source}\index{reproducibility}\index{provenance}
@@ -190,7 +192,7 @@ Return to the manual. The statement ``the new assistant answered correctly'' rec
 \label{sec:chapter-one-exercises}
 
 \begin{enumerate}
-\item Write the exact tensor shapes, causal factorization, and masked cross-entropy loss function for a token batch of shape $B \times T$. Specify a binary mask matrix identifying which prompt and response tokens contribute gradients during single-turn chat SFT.
+\item Suppose the next answer is either 20 or 30. The model assigns 30 probability $0.8$. Under the old manual 20 is correct, and under the new manual 30 is correct. With equal numbers of old and new questions and no revision cue, compute the expected accuracy of sampling and of always taking the more likely answer. What information would make the two questions distinguishable?
 \item Select two scale dimensions from Table~\ref{tab:axes-of-largeness}. For each dimension, construct a concrete evaluation scenario where a headline benchmark metric increases while production latency, factual accuracy, or deployment reliability degrades, and specify a diagnostic metric that exposes the regression.
 \item Two assistants share a checkpoint. One reads four passages and samples once. The other reads none and samples four times. Design the two missing comparisons and state which quantity each estimates.
 \item Choose a training corpus, a tokenizer and a checkpoint. For each, specify a version identifier and one record needed to trace a disputed answer back to its source.

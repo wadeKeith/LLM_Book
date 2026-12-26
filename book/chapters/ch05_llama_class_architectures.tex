@@ -42,9 +42,9 @@ RMSNorm rescales a hidden vector without subtracting its mean~\cite{zhang2019roo
     \frac{h}{\sqrt{\frac{1}{d}\sum_{j=1}^{d}h_j^2+\epsilon}},
   \label{eq:rmsnorm-llama}
 \end{equation}
-Here, $g$ denotes a learned scale vector. Unlike LayerNorm, RMSNorm omits the mean-centering and bias terms. This simplifies operations per token, which yields cumulative savings across large models. More importantly, this normalization supports stable gradient flow in deep architectures, preventing numerical drift during extended training.
+Here $g$ is a learned vector of gains. RMSNorm omits mean subtraction. With unit gains and negligible $\epsilon$, multiplying a nonzero input by a positive scalar hardly changes the output. Adding a constant to every feature generally does. Chapter 3 gave a two-coordinate example of this difference.
 
-Pre-normalization ensures that attention and MLP sublayers receive inputs with consistent scales, while residual additions accumulate unnormalized state. This configuration stabilizes deep networks because each block operates on a normalized signal regardless of the progression in the residual stream. A final RMSNorm before the language-model head also ensures that logit distributions remain bounded by normalized representations rather than raw residual values.
+A final normalization controls what enters the readout. It does not fix the range of the logits independently of the weights. Hold the normalized vector fixed and double a bias-free output matrix. Every logit doubles and the distribution generally becomes sharper. When comparing two runs, inspect both the feature norm and the output projection.
 
 \paragraph{Implementation note.}
 Implement RMSNorm carefully in mixed-precision regimes. The sum of squares requires a stable data type to avoid precision loss, and $\epsilon$ should align with the model family. Modifying $\epsilon$ or the placement of the scaling operation can cause subtle logit shifts that manifest during long autoregressive sequences.
@@ -85,9 +85,10 @@ RoPE applies position-dependent rotation to query and key vectors~\cite{su2021ro
 Rotating queries at $m$ and keys at $n$ results in dot products containing
 \begin{equation}
   {(R_m q)}^{\top}(R_n k)
-  = q^{\top}R_m^{\top}R_n k,
+  = q^{\top}R_m^{\top}R_n k
+  = q^{\top}R_{n-m} k .
 \end{equation}
-The term $R_m^{\top}R_n$ depends solely on the relative offset $n-m$. This geometry allows the model to utilize relative distance within standard dot-product attention mechanisms.
+Transposing a rotation reverses the angle. Composing a rotation by $n\theta_i$ with one by $-m\theta_i$ leaves the angle $(n-m)\theta_i$. This identity assumes the same frequency in both operations. The vectors $q$ and $k$ can still depend on their respective contexts.
 
 For a two-dimensional example, set both unrotated vectors to the same unit vector. Rotate the query by 30 degrees and the key by 90 degrees. Now add 60 degrees to both rotations as in Figure~\ref{fig:rotary-offset}. The dot product stays at one half. This invariance concerns the rotary operation with fixed input vectors. Changing the preceding text can change the input vectors themselves.
 
@@ -126,6 +127,8 @@ A single rotary channel is ambiguous over a long span. Figure~\ref{fig:rotary-wa
 \caption{The same four-token offset completes a full turn in one band and only a quarter turn in the other.}\label{fig:rotary-waves}
 \end{figure}
 
+Try a temporary change to the manual experiment. Rotate each pair by a quarter turn per position. The query at \texttt{limit} is one step from the R2 key. Their previously aligned vectors become perpendicular. All four scores now vanish and $a_4$ falls from 1 to $1/2$. A second step would make the dot product negative. Relative angle alone gives no general rule that nearer words receive higher weights. We return to the unrotated model after this comparison.
+
 \section{KV Cache and Attention Variants}
 \index{KV cache}\index{KV cache!attention variants}\index{KV cache!multi-query attention}\index{KV cache!grouped-query attention}\index{multi-query attention}\index{grouped-query attention}\index{attention!multi-query attention}\index{attention!grouped-query attention}\index{multi-head attention}\index{multi-head latent attention}
 \label{sec:llama-kv-cache-attention-variants}
@@ -162,11 +165,32 @@ Use Eq.~\ref{eq:llama-kv-cache} for one sequence in a 32-layer decoder with 32 q
 
 This fourfold reduction applies to the KV payload. It gives no fourfold guarantee for latency. The query projections, attention scores and feed-forward computations still have to run. A kernel that physically repeats the shared keys can even forfeit some of the bandwidth advantage.
 
-Recent architectures extend beyond grouped-query attention by introducing compressed latent attention states, specialized cache memory layouts, or sparse attention patterns~\cite{deepseek2024v3}. Multi-head latent attention in DeepSeek-V3 illustrates this direction clearly. Instead of storing full per-head key and value tensors, the layer projects part of the attention state into low-rank latent vectors and reconstructs the required attention inputs during computation. This design fundamentally changes the cached state representation rather than merely lowering the key-value head count. Consequently, technical specifications must report several critical implementation details. Authors should document the latent bottleneck dimension, identify which vector subspaces receive RoPE, state whether the runtime caches compressed latents or reconstructed keys, and specify which attention kernels support the resulting memory layout.
+\subsection{When Can a Key Projection Move?}
+\label{sec:mla-absorption}
 
-Any multi-head latent attention implementation must specify the exact tensors stored in the inference cache. Caching explicitly reconstructed multi-head keys and values sacrifices most of the intended memory reduction. Instead, an efficient serving path caches only the compressed key-value latent vector alongside a small decoupled RoPE key vector, while reconstructing or algebraically absorbing the up-projection matrices during attention execution. Decoupling the RoPE subspace serves a strict computational purpose. Leaving the position-dependent key transformation entangled inside the low-rank latent vector prevents clean matrix absorption and can force each decode step to recompute rotated keys across the entire token prefix. Consequently, matrix absorption steps that fold key-up projections into the query path and value-up projections into the output path form an essential part of the serving contract rather than a mere algebraic rewrite.
+The two heads in the manual share their keys and values even though one head is uniform. A different way to save memory is to share a compressed representation from which each head obtains its own content key and value. Multi-head latent attention (MLA) uses this idea in DeepSeek-V2 and DeepSeek-V3~\cite{deepseek2024v2,deepseek2024v3}.
 
-Practitioners must evaluate these attention variants under the specific serving workload targeted for deployment. An attention design that raises peak throughput on long prompts can introduce projection overhead that slows down short-prompt requests. Similarly, a cache-compression scheme that preserves aggregate benchmark averages can degrade accuracy on retrieval-intensive tasks requiring exact token recall from distant context positions. Comprehensive comparisons should therefore report cache bytes per active token, separate prefill and decode latencies, long-context retrieval accuracy, and any reliance on custom hardware attention kernels.
+Consider one head, using column vectors. Let $c_s\in\mathbb{R}^r$ be the cached vector at position $s$, and let $U\in\mathbb{R}^{d_h\times r}$ expand it into a content key. With no rotation on this path, the unscaled score is
+\[
+  q_t^\top (U c_s)={(U^\top q_t)}^\top c_s .
+\]
+The right side transforms one query once and reuses it across all $s$. The analogous value identity is $\sum_s p_s W c_s=W\sum_s p_s c_s$. It moves a shared linear map past the weighted sum for this head. Neither step requires writing expanded vectors to the persistent cache.
+
+What changes if the whole key is rotated? The multiplication can still be regrouped, but the transformed query now depends on $s$.
+\[
+   {(R_t q_t)}^\top R_s U c_s
+   = {(U^\top R_s^\top R_t q_t)}^\top c_s .
+\]
+In Figure~\ref{fig:latent-rotation}, $U$ maps the scalar 1 to the horizontal unit vector. Two identical cache entries give scores 1 and 0 against the same query after different relative rotations. One fixed transformed query dotted with two identical scalars could never do that.
+
+\begin{figure}[htbp]
+\centering
+\FigLatentRotation{}
+\Description{Two unit latent scalars expand to the same horizontal key. A relative rotation of ninety degrees turns one key vertical. The horizontal query gives dot products of one and zero.}
+\caption{A two-dimensional counterexample to folding all positions into one fixed query transform. The arrows show keys relative to the query.}\label{fig:latent-rotation}
+\end{figure}
+
+MLA separates a positional score from the content score. The content path can use the fixed transform while a small rotary key is cached separately. If the latent width is $r$ and the shared rotary key has width $d_R$, this cache layout stores $r+d_R$ elements per layer per token. Compare that with $2H_{\mathrm{kv}}d_h$ in the grouped layout, then measure the cost of evaluating the two scores.
 
 \section{Tokenizer and Vocabulary Compatibility}
 \index{vocabulary}\index{byte fallback}\index{chat template}
@@ -194,7 +218,7 @@ Prefill compute latency and key-value cache memory pressure dominate long-contex
 \index{mixture of experts}\index{mixture of experts!sparse routing}\index{mixture of experts!router}\index{mixture of experts!expert parallelism}\index{sparse MoE}\index{router}\index{expert parallelism}
 \label{sec:llama-moe-variants}
 
-MoE models replace dense blocks with expert networks and routing modules. A top-$h_t$ router for input $k$ selects a subset $S_t$ as follows:
+For a token representation $h_t$, a top-$k$ router selects the indices $S_t$ of the $k$ highest scoring experts. In a layer without a shared expert or capacity drops the output is
 \begin{equation}
   \mathrm{MoE}(h_t)
   = \sum_{e\in S_t} \alpha_{t,e} E_e(h_t),
@@ -230,7 +254,7 @@ In a rigorous study of large language models, current evidence supports a conser
 \index{long-context evaluation}\index{architecture benchmark}
 \label{sec:llama-evaluation-cautions}
 
-Architecture claims require fair ablation studies using identical training and serving budgets. Changes like swapping LayerNorm for RMSNorm or MHA for GQA significantly alter parameter counts and memory usage. Control for tokens, compute, data order, and evaluation prompts to isolate the impact of the architectural modification.
+A smaller cache does not by itself explain a speedup. Run the same request trace with an equal batch limit, then let each configuration use the largest batch that meets the latency target. The first comparison tests the implementation at fixed load. The second measures the benefit of spending the saved memory on more concurrent requests.
 
 Open model technical reports serve as useful primary sources, yet they cannot substitute for independent experimental replication. Such reports frequently combine architectural modifications with data improvements, post-training updates, corpus filtering, safety tuning, and benchmark-specific evaluation choices. Consequently, when a report attributes performance gains to an architectural change, readers should verify whether controlled evidence isolates that specific factor. Similarly, engineers selecting a LLaMA-class model for deployment should evaluate the actual checkpoint and the exact decoding path instead of relying on the model family name.
 
@@ -288,11 +312,11 @@ For one bias-free block let $d=4096$, $m=11008$, with 32 query heads and 8 key-v
 
 \begin{enumerate}
 \item Rewrite a standard GPT Transformer block as a LLaMA-class block. Enumerate every required modification, addressing normalization routines, the presence of bias terms, position encoding methods, MLP activation functions, and the storage assumptions for attention caches.
-\item For $d=4096$, determine the approximate MLP parameter difference between a GELU MLP with hidden width $4d$ and a SwiGLU MLP with width $(8/3)d$ rounded to the nearest multiple of 256.
+\item Count only matrix entries. With $d=4096$, compare a two-matrix GELU block of inner width $4d$ with a three-matrix SwiGLU block of inner width $8d/3$ rounded to the nearest multiple of 256. Give both counts and their signed difference, taking GELU as the baseline.
 \item Calculate the relative-position property of RoPE. Multiply the transpose of rotation matrix $R_m$ by matrix $R_n$ for a two-dimensional coordinate pair and show that the result depends only on the difference.
 \item Analyze the differences between position interpolation, NTK-aware RoPE scaling, and YaRN when extending a model from 32k to 128k context. Describe the specific tests required to confirm preservation of short-context performance.
 \item\label{ex:guided-05} Consider 32 layers, 16 sequences of 8,192 tokens, 32 query heads and head width 128. Calculate the BF16 KV payload in GiB for 32, eight and one KV head. Exclude weights and unused slots.~\hyperref[sol:guided-05]{\textcolor{Sea}{\textit{Solution}}}.
 \item Formulate a systematic ablation plan to determine whether grouped-query attention offers benefits that are independent of total parameter count and the number of training tokens used for the model development.
 \item Identify three metrics, excluding aggregate benchmark scores, that are necessary to report for an MoE layer containing 64 experts and top-2 routing to demonstrate the credibility of the architectural efficiency claims made.
-\item Examine a DeepSeek-V3 architecture report and categorize its claims into architectural or system-level categories. Identify which specific features rely on latent attention, MoE routing, FP8 training, custom kernels, or expert-parallel communication.
+\item A cache stores a shared latent vector of width 512 and a shared positional key of width 64 per token per layer. Compare this with eight KV heads of width 128 each. With two bytes per element, calculate both payloads for 4,096 tokens in one layer. Why is the ratio insufficient to predict decode latency?
 \end{enumerate}

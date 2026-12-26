@@ -69,11 +69,11 @@ Logical token positions often diverge from raw tensor column indices. Sequence p
 \index{query-key-value}\index{attention score}\index{softmax}\index{head dimension}\index{Transformer!attention block}
 \label{sec:scaled-dot-product-attention}
 
-Self-attention begins by projecting the input tensor into query, key, and value representations via three linear maps
+Let the three weight matrices map width $d_{\mathrm{model}}$ to width $H d_h$. Before the head split each projected tensor has shape $(B,T,Hd_h)$. For example, if $H=3$ and $d_h=4$, the last axis consists of three consecutive groups of four coordinates.
 \begin{equation}
-  Q = XW_Q,\qquad K = XW_K,\qquad V = XW_V.
+  Q_0=XW_Q,\qquad K_0=XW_K,\qquad V_0=XW_V.
 \end{equation}
-Within a single head of width $d_h$, scaled dot-product attention computes a weighted sum of values as
+Take one example and one head. For its slices $Q,K,V$, each of shape $(T,d_h)$, the attention output is
 \begin{equation}
   \mathrm{Attn}(Q,K,V)
   = \mathrm{softmax}(\frac{QK^{\top}}{\sqrt{d_h}} + M)V,
@@ -81,11 +81,11 @@ Within a single head of width $d_h$, scaled dot-product attention computes a wei
 \end{equation}
 where the additive mask or bias $M$ must broadcast to the score matrix. To see the purpose of the divisor, assume for this calculation that query and key coordinates are mutually independent, have zero mean and have unit variance. Each product has variance one. Summing $d_h$ products gives variance $d_h$, so division by $\sqrt{d_h}$ restores unit variance. Learned coordinates need not satisfy these assumptions. The calculation explains the scale chosen at initialization.
 
-Batched multi-head attention splits the projected width across $H$ heads and transposes the axes to yield
+To process all heads at once, reshape each last axis into $(H,d_h)$ and swap the head and time axes. Denoting the resulting batched tensors by a bar gives
 \begin{equation}
-  Q,K,V \in \mathbb{R}^{B \times H \times T \times d_h},
+  \bar Q,\bar K,\bar V \in \mathbb{R}^{B \times H \times T \times d_h},
 \end{equation}
-with $H d_h=d_{\mathrm{model}}$ in the usual equal-width design. Multiplying queries by transposed keys gives a score tensor of shape $B\times H\times T_q\times T_k$. The softmax runs over keys, the last axis. Multiplication by $V$ replaces that axis by the value dimension. For self-attention with $T_q=T_k=T$ and value width $d_h$, transpose the head axis next to the feature axis and concatenate. The result has shape $B\times T\times d_{\mathrm{model}}$ before the final projection.
+with $Hd_h=d_{\mathrm{model}}$ in the equal-width design. For $T_q$ queries and $T_k$ keys the scores have shape $(B,H,T_q,T_k)$. Softmax runs over keys. Multiplication by the values replaces $T_k$ by $d_h$. Transpose back to $(B,T_q,H,d_h)$, merge the last two axes and apply $W_O\in\mathbb{R}^{Hd_h\times d_{\mathrm{model}}}$. Merging before the transpose would silently mix positions.
 
 Computing exact full-sequence attention concentrates floating-point work in the query-key and weight-value matrix products, which scale as
 \begin{equation}
@@ -96,7 +96,11 @@ A straightforward implementation stores $O(BHT^2)$ attention weights. A tiled im
 \paragraph{Numerical stability.}
 In Eq.~\ref{eq:scaled-dot-product-attention}, subtract the maximum allowed score in each row before exponentiating. This leaves softmax unchanged and keeps the largest exponential at one. A row with no allowed keys has no distribution to normalize. Filling every entry with the same finite negative number gives a uniform distribution over forbidden keys. Filling every entry with negative infinity can produce an undefined subtraction. Skip padded queries or use a kernel with explicit, tested behavior for empty rows. Treat an empty row for a real query as an error in mask construction.
 
-Figure~\ref{fig:block-softmax} evaluates one attention row without storing it in full. For a block of scores $s_i$ and scalar values $v_i$, retain its maximum $m$, denominator $D=\sum_i\exp(s_i-m)$ and numerator $N=\sum_i\exp(s_i-m)v_i$. For scores $(0,0,\ln 2)$ and values $(2,4,9)$, the last score raises the maximum. Multiply both old sums by one half before adding the new block. This rescaling is central to tiled attention~\cite{dao2022flashattention}.
+Figure~\ref{fig:block-softmax} shows why a running maximum permits exact tiling~\cite{dao2022flashattention}. For scores $s_i$ and scalar values $v_i$, keep the maximum $m$ and two sums $D=\sum_i\exp(s_i-m)$ and $N=\sum_i\exp(s_i-m)v_i$. If the next block raises the maximum to $m'$, each old contribution in the new units is
+\[
+   \exp(s_i-m')=\exp(s_i-m)\,\exp(m-m').
+\]
+The correction is common to both sums. For scores $(0,0,\ln 2)$ and values $(2,4,9)$ the first two entries give $(D,N)=(2,6)$. The third raises the maximum by $\ln 2$, so halve both sums, then add $(1,9)$. The answer is $12/2=6$. Adding the third entry without rescaling the first two would give $15/3=5$.
 
 \begin{figure}[htbp]
 \centering
@@ -145,6 +149,20 @@ The row in Figure~\ref{fig:masked-denominator} can be used to test a fused imple
 \caption{At query two, the third key must be excluded before normalization. Removing its contribution afterward leaves an incorrect denominator.}\label{fig:masked-denominator}
 \end{figure}
 
+\subsection{Which Symbol Gets Half the Weight?}
+\label{sec:manual-heads}
+
+Return to column four of the manual. Its visible inputs are \texttt{BOS P R2 limit}. We will build a small causal decoder by hand. It has a single attention layer and a linear readout. We omit the residual and feed-forward paths to make each contribution easy to trace. Two query heads of width two share one set of keys and values. Chapter 5 examines this sharing rule.
+
+The second coordinate of every vector is zero. In the first coordinate the key of either revision is $\sqrt{2}\ln 3$. All other keys are zero. The values of R2 and 30 are $+2$, those of R1 and 20 are $-2$, and all others are zero. Head A has query 1 at \texttt{limit} and zero elsewhere. Head B always has query zero. These lookup rules specify the whole layer for any prefix.
+
+At column four the divisor $\sqrt{2}$ cancels the same factor in the key. Head A therefore gives the four inputs unnormalized masses $(1,1,3,1)$. Head B is uniform. Their first output coordinates are
+\[
+   a_4=\frac{3\cdot2}{1+1+3+1}=1,\qquad
+   c_4=\frac{2}{4}=\frac12.
+\]
+Change R2 to R1. The attention weights stay exactly the same, yet both outputs change sign. A plot of the weights alone would miss the change that determines the answer. By contrast, editing the next token from 30 to 20 cannot change either output at column four. Try both edits before examining the readout.
+
 \section{Residual Streams and Normalization}
 \index{residual stream}\index{residual connection}\index{layer normalization}\index{pre-normalization}
 \label{sec:residual-streams-normalization}
@@ -156,7 +174,7 @@ With causality settled, consider how one layer changes its input. In a pre-norma
 \end{align}
 Each addition gives gradients a direct path through the block. Normalization controls the scale on the branch that computes the update. The original Transformer placed layer normalization after residual addition. In a pre-normalized block the running stream itself bypasses that normalization, so its scale can still drift through depth. Inspect both the input to a branch and the residual stream after the addition.
 
-Consequently, porting a compact translation codebase rarely yields a competitive modern decoder without structural edits. Classic six-layer encoder-decoder tutorials combine sinusoidal encodings, ReLU activations, sublayer dropout, and a post-norm sequence of sublayer computation, dropout, residual addition, and LayerNorm. Contemporary LLaMA-style decoders alter almost every component simultaneously, adopting pre-norm RMSNorm, RoPE, SwiGLU feed-forward blocks, causal-only attention with explicit key-value cache indexing, and revised weight initialization. Engineers reusing reference code should carry over shape assertions and perturbation tests while rewriting the normalization order and positional plumbing explicitly.
+Consider one residual addition $y=x+f(x)$. Its Jacobian is $I+J_f$. The identity term gives a direct path, but $J_f$ could partly cancel it. A pre-normalized decoder often normalizes the final residual stream again before projecting to the vocabulary. When reimplementing a checkpoint, compare that last normalized vector as well as the input and output of each block.
 
 Standard layer normalization centers and rescales an activation vector across its feature dimension using its empirical mean and variance. Given a token vector $h\in\mathbb{R}^{d}$ with mean $\mu$ and variance $\sigma^2$, each coordinate transforms as
 \begin{equation}
@@ -255,6 +273,7 @@ Autoregressive loss computation enforces an equally strict alignment between inp
 \item[Tokenwise MLP] A two-layer or multiplicative feed-forward network applied identically and independently to each token vector.
 \end{description}
 
+\Needspace{27\baselineskip}
 \section{Exercises}
 \label{sec:chapter-three-exercises}
 

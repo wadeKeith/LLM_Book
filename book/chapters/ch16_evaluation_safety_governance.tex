@@ -25,15 +25,18 @@ For question $i$ let $d_i$ be B's correctness indicator minus A's. The mean of t
 \section{Evaluation Design}
 \index{evaluation harness}\index{evaluation!harness}\index{rubric}\index{metric}\index{sampling}
 \subsection{From Question to Decision}
-Sound evaluation starts from a concrete engineering or release decision, such as the questions below.
-\begin{itemize}
-    \item Can a candidate model replace the current production model in customer support without degrading resolution quality?
-    \item Does a preference-tuning run increase helpfulness while holding unsafe compliance within tolerance?
-    \item Does a multi-step reasoning model justify its added latency during automated code repair?
-    \item Does a retrieval-augmented generation system ground its answers in retrieved passages rather than parametric memory?
-    \item Does the system meet operational requirements for a regulated domain under human oversight?
-\end{itemize}
-Each decision dictates its own metrics and denominators. A customer-support assistant requires measurements of task completion, escalation accuracy, tone, and policy adherence across user turns. A code-repair agent requires patch correctness, test pass rates, repository hygiene, and security checks over real issues. A medical information assistant demands source faithfulness, calibrated abstention on underspecified queries, and strict scope boundaries.
+Would you replace a service assistant after it answers both versions of the printer question correctly? In Chapter 12 the answer changed when we changed the bulletin. Now score a test with two switches. Vary the version independently of the authoritative number. That gives four cases, including two deliberately constructed disagreements.
+
+Figure~\ref{fig:notice-grid} compares the same two settings of $\gamma$ on all four cases. At $\gamma=1$, the answer changes down the rows and ignores the column. At $\gamma=5$ it changes across the columns. A test using only the diagonal gives both settings two out of two. A test using only the off-diagonal gives zero out of two and two out of two.
+
+\begin{figure}[htbp]
+\centering
+\FigNoticeGrid{}
+\Description{Rows set the revision and columns set the authoritative number. Weak attention follows the rows and strong attention follows the columns. Both get the diagonal cases right.}
+\caption{Two decision rules on the same four prompts. A cross marks an incorrect number. The outlined diagonal contains the familiar combinations.}\label{fig:notice-grid}
+\end{figure}
+
+Let $u$ be the share of requests on which the bulletin conflicts with the revision. Within this four-case model, the weaker setting has accuracy $1-u$. The stronger setting answers all four correctly. Neither result includes a distractor. Adding a page number changes the population and can reverse the second decision. Report the construction of the test alongside its score.
 
 \subsection{A Measurement Template}
 Recording the measurement plan in a structured evaluation specification keeps these choices explicit across six components.
@@ -106,7 +109,7 @@ Credible human-evaluation reports specify six experimental parameters alongside 
     \item Uncertainty intervals computed by resampling prompts and raters.
     \item Concrete transcripts illustrating systematic rater disagreements.
 \end{itemize}
-Omitting sample sizes, tie handling, and agreement statistics leaves a reported 55\% paired win rate indistinguishable from sampling noise.
+A preference rate of 55\% could mean eleven wins in twenty comparisons or 1,100 in two thousand. The sampling uncertainty differs. If several prompts come from one manual or user, the number of independent units can be smaller still.
 
 Suppose that model A wins 11 of 20 blinded comparisons, loses five and ties four. What number should the report display? In Table~\ref{tab:ties-rate} the first row answers how often A wins outright. The last answers how often it wins when the rater has a preference. If ties cluster on difficult questions, removing them also changes which questions count.
 
@@ -356,12 +359,13 @@ Table~\ref{tab:evaluation-checklist} consolidates these measurement, safety, and
     \item[Risk management] The ongoing organizational process of identifying, quantifying, mitigating, and monitoring technical and operational hazards across a system's lifecycle.
 \end{description}
 
+\Needspace{33\baselineskip}
 \section{Exercises}
 \begin{enumerate}
     \item Design an evaluation for a domain assistant. Name the users, prompts, measured behavior, denominator, uncertainty method and decision threshold.
     \item Evaluate ten multiple-choice questions. Save each raw answer and parsed letter in a JSONL record. Explain how you count an unparseable answer in the denominator.
     \item Choose a public reasoning benchmark. Describe three ways the test could influence training or selection and two checks that could detect such overlap.
-    \item\label{ex:guided-16} For twenty paired questions, suppose B wins eleven, A wins five and four are tied. Calculate B's win rate with ties worth half a win and with ties excluded. Describe how to form a percentile bootstrap interval while keeping the answers paired.~\hyperref[sol:guided-16]{\textcolor{Sea}{\textit{Solution}}}.
+    \item\label{ex:guided-16} A wins eleven of twenty independent paired comparisons, loses five and ties four. Compute A's rate with half credit and with ties excluded. Describe a paired percentile bootstrap interval for the half-credit rate. What can go wrong with the denominator if ties are dropped after resampling?~\hyperref[sol:guided-16]{\textcolor{Sea}{\textit{Solution}}}.
     \item Write a rubric for short factual answers. Use matched pairs to probe order, verbosity, self-preference, style and policy biases in a model judge.
     \item Propose separate tests for visual perception, synthesis, local editing, safety and content credentials. Give the evaluation unit and denominator for each.
     \item Design a video evaluation that separates frame quality, prompt adherence, temporal consistency and physical plausibility. Include a check after transcoding.

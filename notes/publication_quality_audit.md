@@ -6,64 +6,64 @@ This record covers the local book sources and PDFs. The current review is an int
 
 ### Rendered manuscripts
 
-- English PDF metadata: 298 pages, PDF 1.7.
-- Chinese PDF metadata: 310 pages, PDF 1.7.
-- Latest English PDF file size observed across current clean builds: 1,298,220--1,298,570 bytes.
-- Latest Chinese PDF file size observed across current clean builds: 1,835,315--1,835,565 bytes.
+- English PDF metadata: 308 pages, PDF 1.7.
+- Chinese PDF metadata: 319 pages, PDF 1.7.
+- Latest English PDF file size observed across current clean builds: 1,340,201--1,340,551 bytes.
+- Latest Chinese PDF file size observed across current clean builds: 1,879,726--1,879,976 bytes.
 
-The byte ranges above are the reproducibility tolerances for this TeX build. The English and Chinese PDFs are 1,298,419 and 1,835,435 bytes respectively. A second build from sources alone reproduced the extracted text, bookmarks and 72 dpi page renders of the books and the separate 143-page visual atlas. The three cover images and all eight sample images also matched. The book has 208 rendered bibliography labels in English and 296 in Chinese. Printed cross-references resolve to the corresponding figures, tables and selected exercises. New figures share one editable source file. All 68 exercise and return links were checked.
+The byte ranges above are the reproducibility tolerances for this TeX build. The English and Chinese PDFs are 1,340,376 and 1,879,851 bytes respectively. A second build from sources alone reproduced the extracted text, bookmarks and 96 dpi page renders of the books and the separate 153-page visual atlas. The three cover images and all eight sample images also matched. The book has 213 rendered bibliography labels in English and 301 in Chinese. Printed cross-references resolve to the corresponding figures, tables and selected exercises. New figures share one editable source file. All 68 exercise and return links were checked.
 
 ### Scope of the checks
 
 | Check | Result |
 | --- | --- |
-| Release inventory | 139 release files in 7 documented file classes. Counts exclude ignored build/private files. |
+| Release inventory | 141 release files in 7 documented file classes. Counts exclude ignored build/private files. |
 | Script inventory | 58 audit Python scripts, 53 referenced check scripts and 0 audit script compile/header errors. |
 | Build | 69 Makefile phony targets, 69 Makefile target definitions, 52 manuscript-audit dependencies and 4 release-candidate recipe steps. |
 | Internal review | 17 passing chapter review rows, 17 chapter source fingerprints, 0 Open/Reopened P0/P1 blockers, 3 closed P0/P1 blockers. The register records the scope of each check. |
-| Front matter | 325 English preface words, 273 English ethics words, 573 Chinese preface Han characters, 314 Chinese ethics Han characters. |
+| Front matter | 400 English preface words, 273 English ethics words, 661 Chinese preface Han characters, 314 Chinese ethics Han characters. |
 | Opening paragraphs | 70 minimum abstract words and 81 maximum abstract words. The learning objectives have 39 minimum contract words and 47 maximum contract words. |
-| Headings | 283 English headings and 341 Chinese headings. The longest Chinese heading has 15 maximum Chinese heading text units under the checker. |
-| Tables and diagrams | 78 figures per language, 46 English tables and 63 Chinese tables. The 265 captions have 10 minimum caption text units and 53 maximum caption text units. |
+| Headings | 293 English headings and 351 Chinese headings. The longest Chinese heading has 15 maximum Chinese heading text units under the checker. |
+| Tables and diagrams | 84 figures per language, 50 English tables and 67 Chinese tables. The 285 captions have 10 minimum caption text units and 53 maximum caption text units. |
 | Terminology | 164 Chinese chapter key-term entries, 5/4 Chinese minimum key-term entries per chapter, 32 Chinese minimum key-term text units and 21 Chinese appendix glossary entries. |
-| Problems | 133 English exercise items, 166 English minimum exercise-section words. 201 Chinese exercise items, 474 Chinese minimum exercise-section text units. Every chapter has a selected solution. |
-| Source text | 2,555 source prose lines and 78,093 words in the English check. The separate Chinese pass reports 2210 Chinese prose lines and 160,596 Han characters. |
-| Repetition and length | 3,227 paragraphs and 11,059 sentences for duplicate checks. Of 2,385 ordinary prose paragraphs, the longest have 148 words and 278 Han characters respectively. |
-| Rendered checks | 192 marker hits in the English PDF and 185 marker hits in the Chinese PDF. No raw manuscript commands were found in extracted text. |
+| Problems | 133 English exercise items, 176 English minimum exercise-section words. 201 Chinese exercise items, 480 Chinese minimum exercise-section text units. Every chapter has a selected solution. |
+| Source text | 2,656 source prose lines and 80,738 words in the English check. The separate Chinese pass reports 2274 Chinese prose lines and 162,687 Han characters. |
+| Repetition and length | 3,394 paragraphs and 11,921 sentences for duplicate checks. Of 2,494 ordinary prose paragraphs, the longest have 148 words and 278 Han characters respectively. |
+| Rendered checks | 196 marker hits in the English PDF and 187 marker hits in the Chinese PDF. No raw manuscript commands were found in extracted text. |
 
 ### Bibliography and index
 
-The two editions together use 296 unique cited keys and 296 bibliography entries. The metadata review covered 296 checked bibliography titles, 296 checked bibliography years, the 2014--2026 publication-year range, 170 checked arXiv locators, the 2014-12--2026-09 arXiv month range, 295 checked bibliography URLs and 2 checked DOI fields. It found 1 documented HTTP URL exception and 0 unused bibliography entries. Both new VLA references resolve from the text to the bibliography of each edition.
+The two editions together use 301 unique cited keys and 301 bibliography entries. The metadata review covered 301 checked bibliography titles, 301 checked bibliography years, the 2014--2026 publication-year range, 172 checked arXiv locators, the 2014-12--2026-09 arXiv month range, 300 checked bibliography URLs and 2 checked DOI fields. It found 1 documented HTTP URL exception and 0 unused bibliography entries. Both new VLA references resolve from the text to the bibliography of each edition.
 
-The English index has 650 source index entries, 487 main terms and 31 `see` aliases. MakeIndex reported 650 accepted entries, 0 rejected entries and 0 warnings. The 6 rendered index pages at PDF positions 293–298 contain 317 nonempty rendered index body lines. All 34 required terms and 31 aliases were present.
+The English index has 650 source index entries, 487 main terms and 31 `see` aliases. MakeIndex reported 650 accepted entries, 0 rejected entries and 0 warnings. The 6 rendered index pages at PDF positions 303–308 contain 317 nonempty rendered index body lines. All 34 required terms and 31 aliases were present.
 
 ### Source comparison
 
 The reference directory contains 66,493 regular source-root files. Among them are 289 MP4 files, 744 PDF files, 26 PPTX slide decks, 19,424 Python files, 470 notebooks by suffix, 2,463 Markdown files and 1,025 text files. The text corpus has 23,815 provenance-readable text/code files. A further 10 readable files exceed the standard size cap.
 
-The overlap check covered 25 manuscript TeX files and 23815 external text or code files. It compared 74,900 manuscript 18-word shingles and 167,774 manuscript 60-Han-character shingles and reported 0 long exact source-overlap hits. The inventory excludes ten oversized files. PDFs, video, rights clearance and paraphrase similarity remain outside the exact-text comparison.
+The overlap check covered 25 manuscript TeX files and 23815 external text or code files. It compared 77,000 manuscript 18-word shingles and 170,064 manuscript 60-Han-character shingles and reported 0 long exact source-overlap hits. The inventory excludes ten oversized files. PDFs, video, rights clearance and paraphrase similarity remain outside the exact-text comparison.
 
 ### Bilingual reading and proofing
 
-The measurement covers 17 bilingual chapter pairs, 63694 English controlling body words and 161631 Chinese readable Han characters. It reports a 2.36 minimum Chinese-to-English coverage ratio, a 2.54 total Chinese-to-English coverage ratio and 0 chapters below coverage floor.
+The measurement covers 17 bilingual chapter pairs, 65675 English controlling body words and 163768 Chinese readable Han characters. It reports a 2.31 minimum Chinese-to-English coverage ratio, a 2.49 total Chinese-to-English coverage ratio and 0 chapters below coverage floor.
 
-The script calls the smallest ratio the `weakest bilingual chapter: 05 ratio 2.361; LLaMA-Class Architectures / LLaMA 类架构`. This is a length comparison, not a judgment of translation quality.
+The script calls the smallest ratio the `weakest bilingual chapter: 05 ratio 2.311; LLaMA-Class Architectures / LLaMA 类架构`. This is a length comparison, not a judgment of translation quality.
 
-The alignment record reports 1421 source units, 1421 manifest rows, 1421 aligned units, 0 proofed units, 0 open units and 0 manifest errors. The separate print artifact contains 1421/1421 source IDs across 748 pages. Its rendered text SHA-256 is `03be65052c037c97c9d5590598376d911fb66869720de9f766812b1577d1faf3`. No current human sign-off is recorded.
+The alignment record reports 1487 source units, 1487 manifest rows, 1487 aligned units, 0 proofed units, 0 open units and 0 manifest errors. The separate print artifact contains 1487/1487 source IDs across 777 pages. Its rendered text SHA-256 is `184d4478139476a9e0dbd01d1a9a6baccd1f99826a3defd3078e8890d3eda064`. No current human sign-off is recorded.
 
-The human reading plan covers 22 proofing batches with 298/298 English proofing pages and 310/310 Chinese proofing pages. It records 0/22 reviewed proofing batches and Not started proofread status. Review of the old version applies only to that version.
+The human reading plan covers 22 proofing batches with 308/308 English proofing pages and 319/319 Chinese proofing pages. It records 0/22 reviewed proofing batches and Not started proofread status. Review of the old version applies only to that version.
 
-- English proofing text SHA-256: eb7a5b290f5b77ec81663df6c946c6753cbffe17e24b967716ea8476d5a23b5e
-- Chinese proofing text SHA-256: 293468e4b5a0a905e0b432bf45a3a86d531a36e2310ca60b9d46d59c8fb9ddfd
+- English proofing text SHA-256: 8a2c46d3c4f7eab7530669775fa3b223563ea68cbe46aaf145356c200d415c78
+- Chinese proofing text SHA-256: 87a277659111e59aa497df1d127bf319d8426687a54c7067d038d451241be510
 
 ### Layout
 
-The all-page run of `make visual-full-check` covered 608 pages at 72 dpi. `make visual-audit` uses 2 visual-audit page ranges and 608 visual-audit PNGs. The 608 PNG files at 130 dpi include 18 expected blank visual pages and have a minimum nonblank edge margin of 85 pixels. Each English illustration also has matching text in `DescriptionTexts.txt`.
+The all-page run of `make visual-full-check` covered 627 pages at 72 dpi. `make visual-audit` uses 2 visual-audit page ranges and 627 visual-audit PNGs. The 627 PNG files at 130 dpi include 19 expected blank visual pages and have a minimum nonblank edge margin of 85 pixels. Each English illustration also has matching text in `DescriptionTexts.txt`.
 
-- English visual-audit text SHA-256: eb7a5b290f5b77ec81663df6c946c6753cbffe17e24b967716ea8476d5a23b5e
-- Chinese visual-audit text SHA-256: 293468e4b5a0a905e0b432bf45a3a86d531a36e2310ca60b9d46d59c8fb9ddfd
+- English visual-audit text SHA-256: 8a2c46d3c4f7eab7530669775fa3b223563ea68cbe46aaf145356c200d415c78
+- Chinese visual-audit text SHA-256: 87a277659111e59aa497df1d127bf319d8426687a54c7067d038d451241be510
 
-The distribution covers 7 ChkTeX triaged warning classes with 342 current ChkTeX warning hits. The counts against existing limits are `1:4/45`, `2:0/278`, `12:0/4`, `13:12/17`, `24:322/366`, `38:4/9` and `44:0/0`. Focused warnings are clear.
+The distribution covers 7 ChkTeX triaged warning classes with 357 current ChkTeX warning hits. The counts against existing limits are `1:4/45`, `2:0/278`, `12:0/4`, `13:16/17`, `24:333/366`, `38:4/9` and `44:0/0`. Focused warnings are clear.
 
 <details>
 <summary>Historical audit of the earlier edition, retained for comparison only</summary>

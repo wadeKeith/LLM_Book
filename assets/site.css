@@ -171,3 +171,37 @@ pre { font: .78rem/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-
   .example { display: grid; break-inside: avoid; }
   .hero { display: block; }
 }
+.lab { padding-block: 3.4rem 2.8rem; border-bottom: 1px solid var(--line); }
+.bench { display: grid; grid-template-columns: 2fr 3fr; gap: 6%; margin: 2rem 0; }
+.bench form, .reading { min-width: 0; }
+.bench label, .reading, .lab-links { font-size: .88rem; }
+.bench label { display: block; cursor: default; font-weight: 550; }
+.bench label span, .result span { color: var(--grey); margin-left: .3rem; font-weight: 400; }
+.bench output { float: right; color: var(--teal); font-variant-numeric: tabular-nums; }
+.bench select, .bench input { width: 100%; margin: .5rem 0 1.1rem; accent-color: var(--teal); cursor: pointer; }
+.bench select { font: inherit; font-size: .95rem; padding: .55rem; border: 1px solid #849d9e; background: white; color: var(--ink); }
+.bench button { font: inherit; font-size: .85rem; padding: .3rem 0; background: none; border: 0; color: var(--teal); text-decoration: underline; text-underline-offset: .3em; cursor: pointer; }
+.reading { display: flex; flex-direction: column; justify-content: center; padding: 1.8rem 6%; background: white; border-top: 2px solid var(--ink); }
+.reading code { font-size: clamp(.95rem, 1.7vw, 1.3rem); white-space: pre-wrap; }
+.result, .legend, .lab-links { display: flex; flex-wrap: wrap; justify-content: space-between; }
+.result { margin: 1rem 0; }
+.result strong { display: block; font: 2rem/1.3 var(--serif); }
+.probability { height: 1.35rem; background: #515493; }
+.probability div { height: 100%; background: var(--teal); border-right: 2px solid white; }
+.legend { margin-top: .3rem; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--teal); }
+.legend span:last-child { color: #515493; }
+.reading p { color: var(--grey); margin-top: .8rem; font-size: .8rem; }
+.lab-links { justify-content: flex-start; gap: .7rem 1.25rem; }
+@media (max-width: 840px) {
+  .bench { grid-template-columns: minmax(0, 1fr); gap: 1.4rem; }
+  .reading { padding: 1.5rem 5%; }
+}
+@media (max-width: 390px) {
+  .result { font-size: .82rem; }
+  .result strong { font-size: 1.55rem; }
+}
+@media print {
+  .bench form { display: none; }
+  .bench { grid-template-columns: 1fr; }
+  .lab { break-inside: avoid; }
+}

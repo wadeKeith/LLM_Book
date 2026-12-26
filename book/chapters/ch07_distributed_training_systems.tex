@@ -86,9 +86,20 @@ Figure~\ref{fig:unequal-targets} suggests a sensitive test for a distributed tra
 \caption{Averaging two ranks gives a different result from averaging their four targets. Each filled square shows a contribution to one gradient coordinate.}\label{fig:unequal-targets}
 \end{figure}
 
-Simplicity is the chief virtue of pure data parallelism. Local module definitions remain untouched, and token throughput scales well until gradient synchronization outpaces backward arithmetic. Memory replication is its primary limitation, because every rank permanently holds the entire parameter vector, full gradient buffer, and complete optimizer state. Small and mid-sized models tolerate this duplication, whereas multi-billion-parameter models exhaust per-GPU memory long before exhausting arithmetic capacity.
+\subsection{Two Replicas, Eight Targets}
+\label{sec:manual-reduction}
 
-Expanding a data-parallel group also alters optimization dynamics. When the global token batch grows linearly with worker count under a fixed token budget, the total number of optimizer steps shrinks proportionally. Practitioners must then retune learning-rate peaks, warmup durations, and weight decay to account for lower gradient noise. Adding data-parallel ranks therefore modifies both cluster throughput and optimization behavior.
+Send the six predictions in Table~\ref{tab:manual-gradient} to one replica. Give the other replica the short row \texttt{BOS P EOS}, padded on the right. Its two valid targets have zero derivative with respect to $w$ because both prefixes have $a_t=0$. Those two targets still count. The two local mean gradients are about $-0.096496$ and zero.
+
+Average the means and the result is about $-0.048248$. Give every target equal weight and the result is about $-0.072372$. The first calculation assigns half the weight to the short row. The second assigns it only $2/8$. The model and the two inputs have not changed. The unit of averaging has.
+
+Let $G_r$ be the sum of gradients on rank $r$, and $M_r$ its target count across all microbatches. Reduce the counts by summation. If the data-parallel reducer returns the mean of the $P$ gradient sums, as in ordinary DistributedDataParallel~\cite{pytorch2026ddpreduction}, use
+\[
+  g_{\mathrm{token}}=
+  \frac{P}{\sum_r M_r}\,
+  \left(\frac{1}{P}\sum_r G_r\right).
+\]
+If the reducer returns a sum, omit the factor $P$. A replica with no valid targets contributes zero and still participates in the collectives. If the global count is zero, skip the step on every rank. Compare the result before clipping with a single-device computation over the same examples.
 
 \section{ZeRO and Fully Sharded Data Parallel}
 \index{ZeRO}\index{fully sharded data parallel}\index{sharding}
@@ -106,7 +117,9 @@ PyTorch's Fully Sharded Data Parallel (FSDP) implements this parameter-sharding 
 
 PyTorch's FSDP2 represents the local parameter shards as distributed tensors. A typical use of \texttt{fully\_shard} applies sharding to child modules before their parent, then constructs the optimizer from the resulting parameters~\cite{pytorch2026fsdp2}. The chosen module boundaries determine the sizes and timing of the gathers. Save a sharded state, reconstruct it under the target layout and compare one update with a reference~\cite{pytorch2026distributedcheckpoint}.
 
-Sharding persistent state across data-parallel ranks differs mechanically from sharding matrix arithmetic across tensor-parallel ranks. Under ZeRO-3 or FSDP, a rank stores only a fraction of the weights at rest, yet every rank still reconstructs the entire layer weight matrix temporarily to run a full matrix multiplication on its local micro-batch. Persistent memory drops, whereas per-rank layer compute and peak unsharded layer buffers remain intact. ZeRO and FSDP therefore address aggregate model-state capacity, whereas tensor parallelism addresses single-layer weight or activation footprints that exceed one GPU's memory or latency budget.
+Suppose each of eight layers needs 2 GiB of weights. Sharding the 16 GiB over four ranks leaves 4 GiB per rank at rest. If a rank materializes one full layer in a separate buffer, its weight storage reaches 6 GiB. Prefetching another full layer into a second buffer can raise that to 8 GiB. These are illustrative live-buffer counts, excluding activations, gradients, workspaces and allocator reservations.
+
+The wrapping unit and prefetch schedule determine which buffers coexist. If a complete projection cannot fit even in isolation, sharding its storage between uses will not make that multiplication fit. Tensor parallelism can divide the multiplication itself.
 
 Subsequent ZeRO extensions illustrate how relieving GPU memory capacity shifts pressure onto host buses, storage devices, and network links. ZeRO-Offload places optimizer states and updates in CPU RAM, improving capacity only when PCIe transfers and host Adam steps hide behind GPU arithmetic~\cite{ren2021zerooffload}. ZeRO-Infinity extends offloading across GPU, CPU, and NVMe tiers, turning prefetch windowing and storage bandwidth into core Determinants of step time~\cite{rajbhandari2021zeroinfinity}. Addressing network bottlenecks instead, ZeRO++ lowers collective byte traffic through block-quantized weight all-gathers, intra-node secondary sharding, and quantized gradient reduce-scatters~\cite{wang2023zeropp}. Fitting a model into memory is therefore only an initial check. Sound reporting measures host-device bandwidth, CPU memory headroom, NVMe read/write rates, per-rank collective bytes, realized overlap, and validation parity against uncompressed runs.
 
@@ -135,7 +148,7 @@ Tensor parallelism partitions the arithmetic and weights of individual layers ac
 
 Tracing one Transformer block clarifies why pairing column and row splits reduces traffic. In a two-layer feed-forward network, sharding the up-projection by columns gives each rank an independent slice of the intermediate hidden vector, allowing the elementwise nonlinearity to execute locally with zero communication. Sharding the down-projection by rows lets each rank multiply its local hidden slice into a full-sized partial output vector, which a single all-reduce sums across the tensor-parallel group before the residual addition. Multi-head attention mirrors this pattern by splitting query, key, and value matrices across attention heads so attention scores compute independently per rank, followed by a row-parallel output projection and one all-reduce.
 
-Partitioning individual matrices lets ranks execute layers whose weights or intermediate buffers could never fit on one device, while pooling multi-GPU arithmetic bandwidth onto a single micro-batch. The penalty is synchronous collective communication twice per sub-block on both forward and backward passes. Because these blocking all-reduces sit directly on the critical execution path, tensor-parallel groups typically stay confined within high-bandwidth domains such as NVLink-connected GPUs inside one chassis. Extending tensor-parallel collectives across slower inter-node Ethernet or InfiniBand links rapidly stalls compute engines.
+Now run the MLP backward with replicated inputs and output gradients, no sequence parallelism and no bias. Each rank owns the weights for its slice and can form those weight gradients locally. The input, however, was used by every slice. Its gradient is the sum of their contributions. In this layout the MLP needs one forward all-reduce for the output and one backward all-reduce for the input gradient. A similarly split attention sublayer adds a second pair~\cite{shoeybi2019megatron}.
 
 A tensor can be partitioned along more than one dimension. OSLO documents one-, two-, two-and-a-half- and three-dimensional layouts~\cite{oslo2025tensorparallel}. These names describe a family of partitions. To compare actual runs, draw the local shape, group membership and data movement of one projection. A layout that saves memory on one network topology can introduce a costly transfer on another.
 
@@ -168,7 +181,7 @@ Assume $S$ equally fast stages, $M$ microbatches, one time slot per forward oper
 \begin{equation}
   \mathrm{bubble\ fraction} \approx \frac{S-1}{M+S-1}
 \end{equation}
-under this schedule. With the three stages and four microbatches in the figure the fraction is one third. With twelve microbatches it falls to $2/14$. Holding the global batch fixed makes those microbatches smaller, which may reduce matrix efficiency or increase scheduling overhead. A balanced fill-and-drain training schedule has the same idealized idle fraction when the backward sweep satisfies analogous assumptions. Unequal stage times and interleaving require a new timeline.
+for the forward sweep. With three stages and four microbatches, two of six slots are idle. In a separate, balanced backward sweep with slot duration $b$ and forward duration $f$, total time is $(M+S-1)(f+b)$ and idle time per stage is $(S-1)(f+b)$. Their ratio is unchanged even if backward is slower. Unequal stage times or overlapping schedules require a new timeline.
 
 Pipeline throughput is strictly bounded by the slowest stage in the chain. Assigning an equal count of Transformer blocks to every stage rarely yields equal execution times, because token embeddings, huge vocabulary loss projections, long-context attention layers, and routed sparse blocks carry skewed memory and arithmetic loads. Effective partitioning profiles actual forward-backward kernel durations and peak activation bytes per layer on target hardware, while accounting for point-to-point activation transfer latency across stage boundaries.
 
@@ -315,7 +328,7 @@ Running six brief diagnostic tests on a small multi-node allocation catches subt
 \item Log allocated and reserved device memory separately after initialization, forward peak, backward peak, and optimizer step before scaling hidden dimensions or layer counts.
 \item Trigger a mid-epoch checkpoint save, terminate all processes, relaunch from disk, and verify that step counter, learning rate, exact input token IDs, and next-step loss match an uninterrupted control run.
 \item Capture profiler traces at the full production sequence length and vocabulary size rather than extrapolating linearly from short debug contexts where quadratic attention and transient workspace buffers hide.
-\item Send an ungraceful kill signal to one non-zero worker mid-step on staging hardware to measure actual fault detection latency, process-group teardown, automated relaunch, and checkpoint rollback integrity.
+\item In a test run, simulate an interrupted checkpoint write. Confirm that the loader selects the last complete snapshot and restores its data cursor.
 \end{enumerate}
 Run these checks on a small partition before a long job. Save the reference batch, tolerances and traces. A later change to the mesh or communication library can then be compared against the same update.
 
@@ -354,16 +367,16 @@ where the four $P$ degrees denote data-, tensor-, pipeline-, and expert-parallel
 \label{sec:distributed-exercises}
 
 \begin{enumerate}
-\item Calculate the total persistent memory in gigabytes for a 13-billion-parameter dense model storing BF16 weights, BF16 gradients, FP32 master weights, and two FP32 Adam moments. Derive the permanent per-rank byte footprint under ZeRO Stages 1, 2, and 3 across $P=16$ workers, excluding activations.
+\item Use decimal GB. A model has 13 billion parameters, BF16 weights and gradients, an FP32 master copy and two FP32 Adam moments. Compute the persistent bytes per rank with 16 ranks for unsharded training and for ZeRO Stages 1, 2 and 3. Assume that the master copy is sharded with the optimizer. Exclude activations and temporary buffers.
 \item Trace one forward-backward pass of a single linear layer under ZeRO-3 to explain why sharding persistent weights leaves per-rank matrix-multiplication FLOPs and peak unsharded layer buffers unchanged. Specify two concrete hardware bottlenecks that require adding tensor parallelism instead.
 \item\label{ex:guided-07} Compute the ideal idle fraction with eight balanced stages and first 32, then eight microbatches. Discuss the effect of increasing the count at fixed global batch size and at fixed microbatch size.~\hyperref[sol:guided-07]{\textcolor{Sea}{\textit{Solution}}}.
 \item Design a profiling protocol for a sparse model combining pipeline and expert parallelism to test whether a bidirectional DualPipe-style schedule genuinely hides all-to-all transfers. List five per-rank timeline and router metrics required to separate true overlap from averaged step-time noise.
-\item Write down the weight matrix shapes and per-rank tensor dimensions for a two-layer Transformer MLP partitioned across four tensor-parallel GPUs using a column-parallel first projection and row-parallel second projection. Identify the exact collective required on forward and backward passes.
+\item Four ranks share an MLP with 16 input rows, model width 1,024 and hidden width 4,096. Split the first projection by columns and the second by rows. Assume replicated inputs and output gradients, no sequence parallelism and no bias. Give each weight shape and the activation shapes before and after each collective in both directions.
 \item Name six state variables needed to resume training on a sharded model. Design a comparison that can detect a repeated example and an incorrect optimizer step independently.
-\item Propose a 3D process-group mesh for a dense model running across $128$ GPUs organized as $16$ servers of $8$ NVLink-connected GPUs each. Specify exact data-, tensor-, and pipeline-parallel degrees, mapping each collective primitive to either intra-node NVLink or inter-node network links with latency-bandwidth justification.
-\item Steady-state token throughput on a multi-node job drops by $25$ percent two hours after launch while training loss continues smoothly. Specify six per-rank hardware, network, storage, or dataloader diagnostics you would query to isolate thermal throttling, fabric congestion, asynchronous checkpoint stalls, or worker stragglers.
-\item Explain why a distributed sharded checkpoint that passes crash-resumption tests on its original cluster layout can still fail downstream evaluation or public release. List the tensor reconstruction steps and auxiliary tokenizer or adapter files required to produce a self-contained inference package.
-\item Write a concise run specification for an FSDP2 job detailing device mesh axes, bottom-up \texttt{fully\_shard} module application order, optimizer instantiation timing, Distributed Checkpoint calls, offline export conversion, and a unit test verifying that standard forward invocations trigger parameter all-gather hooks.
-\item Design a controlled benchmark comparing GPipe against 1F1B on an identical four-stage layer partition and global batch size. Specify the memory watermarks, step-time breakdowns, gradient parity checks, and checkpoint reload tests needed to verify higher throughput without altering optimization semantics.
-\item Construct a mid-upload crash scenario for an asynchronous Distributed Checkpoint job where one node dies after GPU-to-CPU staging finishes but before remote storage writes complete. Specify the atomic commit markers and startup checks a runbook needs to reject partial snapshots and roll back safely.
+\item Map 128 GPUs on 16 eight-GPU servers to a data, tensor and pipeline mesh. Which group crosses a server boundary? Give the reason for your choice.
+\item A job loses a quarter of its throughput with no jump in loss. Give one per-rank timing comparison to distinguish slow input delivery from a communication stall.
+\item Training resumes correctly but inference cannot load the checkpoint. Which tensor partitions and tokenizer or adapter files must the exporter reconstruct?
+\item On one FSDP2 block, trace the ordering of sharding, optimizer construction and a forward call. What observation would show that the expected all-gather did not run?
+\item Compare GPipe with a one-forward, one-backward schedule for four equal stages. Hold the microbatches fixed. Measure peak live activations and compare gradients before the update.
+\item A checkpoint contains sixteen shards. The last file is present but its final write failed. Design a completion record that distinguishes this snapshot from the preceding valid one.
 \end{enumerate}

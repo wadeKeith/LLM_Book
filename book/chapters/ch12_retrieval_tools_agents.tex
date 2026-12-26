@@ -19,7 +19,7 @@ We can write this pipeline as a two-stage transformation
 \end{equation}
 where $q$ is the user query, $E_k$ is the selected passage set, and $a$ is the generated answer. Early RAG architectures coupled neural retrievers with sequence-to-sequence generators for knowledge-intensive language tasks~\cite{lewis2020retrieval}. Dense passage retrieval soon established learned vector search as a practical alternative to lexical matching for open-domain question answering~\cite{karpukhin2020dense}. Subsequent pretraining architectures such as RETRO integrated passage lookup directly into model training and scaling rather than confining retrieval to prompt construction~\cite{borgeaud2022retro}.
 
-The original RAG formulation also provides a clear probabilistic model. Treat the retrieved passage $z$ as a latent variable governed by a retriever distribution $p_\eta(z\mid x)$ and a generator distribution $p_\theta(y_t\mid x,z,y_{<t})$. Let $z_1,\ldots,z_k$ denote the top retrieved candidates, and define the token probability $A_t(z)=p_\theta(y_t\mid x,z,y_{<t})$. Under the RAG-Sequence assumption, a single retrieved document explains the entire output sequence through the sum
+To read the original probabilistic model, write $x$ for the input query $q$ and $y$ for the token sequence of answer $a$. Let $z$ be a latent passage, $p_\eta(z\mid x)$ its retrieval probability and $A_t(z)=p_\theta(y_t\mid x,z,y_{<t})$. Restrict the calculation to the top $k$ passages $z_1,\ldots,z_k$. RAG-Sequence uses the same latent passage throughout each term of the sum
 \[
   \begin{aligned}
   p_{\mathrm{seq}}(y\mid x)
@@ -84,7 +84,7 @@ Sparse lexical search, exemplified by BM25, complements vector similarity whenev
   + (1-\lambda)n_{\mathrm{sparse}}(q,d),
   \label{eq:hybrid-score}
 \end{equation}
-after scaling both score distributions to comparable ranges. Here $\lambda$ is an empirical mixing weight tuned on held-out queries rather than a fixed constant.
+after the two scores are placed on comparable scales. For a reproducible example, form the union of both result lists, score every member with both methods, and rescale each score family to $[0,1]$ on this query. Subtract its minimum and divide by its range. If the range is zero, assign that family zero throughout. This rule makes the candidate pool part of the scoring function. An extreme new candidate can change the order of two old ones.
 
 Before searching the index, a pipeline often rewrites the raw user query to improve recall. Rewriting can expand acronyms, generate domain synonyms, rephrase colloquial descriptions, or decompose a multi-part question into targeted subqueries. In clinical search, for instance, a patient's informal symptom note might expand into several standard diagnostic phrases prior to vector lookup. Yet rewriting introduces semantic drift when a paraphrase alters the user's actual constraint. Logging the original request beside all generated subqueries lets engineers test whether query expansion raises recall without inflating false-positive passages.
 
@@ -141,11 +141,35 @@ Appending bracketed source numbers is far easier than achieving citation faithfu
 
 Prompt compression introduces a parallel failure mode. To trim prefill latency and token cost, pipelines sometimes summarize retrieved passages before feeding them to the generator. When a compressor strips away qualifiers, effective dates, confidence intervals, or statutory exceptions, the generator reasons over distorted inputs. Treat any learned compressor as a separate stage requiring its own faithfulness checks, and retain pointers from every summary back to the raw chunk offsets and document version for audit.
 
+\subsection{Does the Answer Follow the Bulletin?}
+\label{sec:manual-notice}
+
+The decoder in Chapter 4 gives the right number for both original manuals. It could have done so by reading the revision code alone. Keep the product fixed and supply a newer, verified bulletin. For this test the bulletin supersedes the manual. The version code remains in the prompt as a competing cue.
+
+Insert the number from the bulletin immediately before \texttt{limit}. For example, the prefix \texttt{BOS P R2 20 limit} asks for an answer of 20. Write $r=+1$ for R2 and $r=-1$ for R1. Write $e=+1$ for 30 and $e=-1$ for 20. Set the first key coordinate of either number to $\sqrt{2}\ln\gamma$, with $\gamma>0$. This gives the number attention mass $\gamma$ and leaves all values untouched.
+
+BOS, P and \texttt{limit} contribute one unit of mass each and zero to the numerator. The revision contributes three units and the number contributes $\gamma$. The new column is five. With the original positive $w$, the sign of the head output determines the preferred number.
+\[
+     a_5=\frac{2(3r+\gamma e)}{6+\gamma},\qquad
+     z_{30}-z_{20}=2w a_5.
+\]
+
+When the cues agree, every positive $\gamma$ gives the same decision. When they conflict, the decision changes at $\gamma=3$. In Figure~\ref{fig:bulletin-conflict} a test set containing only agreements would give no evidence about which cue wins.
+
+\begin{figure}[htbp]
+\centering
+\FigBulletin{}
+\Description{With revision R2 and a notice of 20, the head output falls from four sevenths at unit mass to zero at three and minus four elevenths at five. An extra 30 flips the sign back.}
+\caption{The old revision favors 30 and the bulletin says 20. At right both numbers get mass five. An unrelated page number reverses the decision again.}\label{fig:bulletin-conflict}
+\end{figure}
+
+Now insert an unrelated page number, 30, immediately after the authoritative 20. At $\gamma=5$, the two values cancel, and the revision wins with $a_6=(6-10+10)/16=3/8$. The system followed every isolated bulletin but cannot tell a limit from a page number. Try extracting just the verified limit field before constructing the prompt. Keep the distractor test to check the extraction step.
+
 \section{RAG Evaluation}
 \index{retrieval recall}\index{retrieval!recall}\index{retrieval-augmented generation!evaluation}\index{retrieval!evaluation}\index{faithfulness}\index{answer correctness}
 \label{sec:rag-evaluation}
 
-Begin with questions for which supporting documents have been identified. If each question needs one identified passage, the fraction with that passage among the first $k$ results is a hit rate. For questions with several required passages, also measure the fraction of the required set retrieved and how often the complete set survives reranking. A system may have a high hit rate while missing one side of nearly every comparison.
+Mark the nonempty set $G$ of evidence units a question requires and let $E_k$ contain the units recovered in the first $k$ results. Define recall as $|E_k\cap G|/|G|$. A hit means positive recall. Complete coverage means recall one. For one required unit the three coincide. When the unit is a source passage, count overlapping chunks from the same passage only once.
 
 Once the context builder assembles the prompt, measure context precision by computing the fraction of inserted chunks that actually bear on the query. Padding a prompt with tangential passages degrades answer accuracy while inflating prefill compute. Downstream generation checks then score factual correctness, completeness, citation support, abstention calibration, and tone. Reporting each metric across data slices---broken down by corpus origin, document age, language, query complexity, entity rarity, and runtime permission group---exposes localized regressions that aggregate averages hide.
 
@@ -173,6 +197,8 @@ Each example in Table~\ref{tab:retrieval-coverage} needs two different supportin
 \end{tabular}
 \end{table}
 
+For the four rows above, the recalls are $1,1/2,1/2,0$. Their mean is $1/2$, the hit rate is $3/4$, and complete coverage is $1/4$. These three numbers are all correct. A report that labels all three as retrieval accuracy gives the reader no way to reconstruct the event being counted.
+
 \section{Context Engineering and Memory}
 \index{context engineering}\index{retrieval-augmented generation!context engineering}\index{memory}\index{long-term memory}
 \label{sec:context-engineering-memory}
@@ -185,7 +211,7 @@ Careful state management matters because strong base models still fail when fed 
 
 Scaling a model's nominal window to hundreds of thousands of tokens does not make context engineering obsolete. Controlled evaluations on $\infty$Bench, RULER, and LongBench v2 demonstrate that effective context utilization lags behind maximum sequence length, particularly when tasks demand cross-section aggregation, multi-hop binding, contradiction detection, or comprehension over dense technical documents~\cite{zhang2024inftybench,hsieh2024ruler,bai2024longbenchv2}. Even a model accepting 256K or 1M tokens can fail to link separated clauses, recover an implicit relation, or filter out plausible distractors. Across many workloads, a focused prompt built through selective retrieval, clean chunking, and explicit state tracking outperforms dumping raw corpora into the window.
 
-Persistent assistant state works safely only as typed memory. Over a session or across weeks, an application might record user preferences, active task progress, dialogue summaries, passage embeddings, tool outputs, and safety interventions. Pouring those distinct records into one flat text buffer obscures authority and retention rules. Instead, typed memory assigns every record class an explicit schema recording provenance, write conditions, time-to-live expiration, user visibility, deletion semantics, and runtime permission checks. Uninspected memory that users and administrators cannot revoke acts like a shadow training set mutating behavior at inference time.
+Keep a user's preferred language separate from a retrieved service bulletin. A user can revise the preference. A bulletin needs a publisher, an effective date and a version. A typed memory record lets the application apply different write, expiry and deletion rules to the two. Test what happens after revocation by repeating the query and checking which records actually enter the prompt.
 
 Apply a direct traceability check to verify your pipeline. Whenever an output relies on injected state, the audit trail should record which document version or memory entry supplied the text, which permission rule admitted it into the prompt, what summarization or rewriting altered it, and how an operator can correct or purge that entry. Without an end-to-end audit trail, context engineering turns into an opaque source of drift.
 
@@ -298,7 +324,7 @@ Figure~\ref{fig:agent-runtime-boundary} separates proposing a read from authoriz
 \item[Citation faithfulness] The extent to which attached source citations genuinely verify the specific factual claims linked to them.
 \item[Context engineering] The structured assembly, compression, routing, and auditing of the full information payload entering a model, spanning instructions, retrieved chunks, typed memory, tool outputs, and state.
 \item[Prompt injection] An adversarial input hidden inside untrusted context text that attempts to override system instructions, invoke unauthorized tools, or exfiltrate restricted data.
-\item[Tool call] A schema-validated request emitted by a model asking an external runtime to execute a function, query a service, or mutate environment state.
+\item[Tool call] A proposed operation and its arguments. A runtime may reject the request during validation or authorization, before any action is executed.
 \item[Agentic workflow] A resource-bounded control loop in which a model proposes actions, receives runtime-mediated observations, and updates task state toward a verifiable objective.
 \end{description}
 
@@ -307,10 +333,10 @@ Figure~\ref{fig:agent-runtime-boundary} separates proposing a read from authoriz
 \label{sec:rag-exercises}
 
 \begin{enumerate}
-\item Construct a 30-question RAG evaluation set with ground-truth supporting chunk identifiers and document versions, then write an evaluation script reporting recall@5 prior to running any answer generation checks.
+\item Identify all required evidence spans and document versions for 30 questions. For the top five retrievals, report hit rate, mean per-question recall and complete coverage before generating any answers. Include one question where these measures differ.
 \item Separate the original RAG architecture into parametric and non-parametric components, and write a brief comparison detailing how index maintenance and retrieval recall differ when freezing versus training the document encoder.
-\item Segment one multi-document corpus into short, long, and overlapping chunks, then tabulate recall@5, context precision, and mean prompt token count across a shared set of evaluation queries.
-\item Implement the hybrid ranking function in Equation~\ref{eq:hybrid-score}, sweep the mixing weight $\lambda$ from 0 to 1, and deliver a table showing which query categories favor dense versus sparse scoring.
+\item Split a corpus into short, long and overlapping chunks. Keep gold spans fixed in source coordinates, counting a span as recovered only if the union of the top five chunks covers it fully. Compare recall, the fraction of chunks touching a gold span and the prompt token count.
+\item In Eq.~\ref{eq:hybrid-score}, score the union of both candidate lists with each retriever and normalize by the per-query range as described above. Sweep $\lambda$ from zero to one. Add one candidate with an extreme score in just one system. Can the previous winner lose to a different original candidate?
 \item\label{ex:guided-12} Hand-calculate or script RAG-Sequence and RAG-Token probabilities on a two-document toy example, and submit a short analysis identifying queries that require single-document consistency versus token-level source switching.~\hyperref[sol:guided-12]{\textcolor{Sea}{\textit{Solution}}}.
 \item Write a typed memory schema for a persistent assistant specifying provenance fields, user visibility flags, automatic expiration rules, deletion behavior, and runtime permission checks required before prompt insertion.
 \item Build a read-only mock index containing two revisions of a fictional manual. Verify that a request restricted to one revision never returns a passage from the other, and report failures at retrieval and citation separately.

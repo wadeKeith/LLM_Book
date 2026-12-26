@@ -473,9 +473,9 @@ def latex_escape(text: str) -> str:
 
 
 MATH_COMMANDS = frozenset(
-    "Delta Theta Vert alpha approx arg beta binom delta ell epsilon eta exp hat in infty "
+    "Delta Theta Vert alpha approx arg beta binom cap cos delta ell epsilon eta exp gamma hat in infty "
     "lambda ldots le leq lfloor ll ln log mathbb mathcal mathrm max mid min mu nabla odot "
-    "omega phi pi propto psi rfloor rho sigma sim sqrt sum tau texttt theta times top vert "
+    "omega partial phi pi propto psi rfloor rho sigma sim sqrt sum tau texttt theta times top vert "
     "xi % , |".split()
 )
 

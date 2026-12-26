@@ -73,12 +73,12 @@ Count adjacent pairs in Figure~\ref{fig:bpe-merges} without crossing word bounda
 \caption{Two within-word BPE merges on six word occurrences. The totals weight each displayed row by its frequency. Spaces and end markers are excluded.}\label{fig:bpe-merges}
 \end{figure}
 
-Because segmentation determines how much text fits inside a fixed context window, we measure compression on corpus $\mathcal{C}$ under tokenizer $\tau$ for each language or domain group $g$. Bytes per token, the inverse of subword fertility (tokens per word or byte), is given by
+How many bytes of a document fit in a context of fixed length? For a tokenizer $\tau$ and a nonempty group of documents $\mathcal{C}_g$ with at least one encoded token, define the corpus ratio
 \begin{equation}
   \rho_g = \frac{\sum_{d\in \mathcal{C}_g} \mathrm{bytes}(d)}
                  {\sum_{d\in \mathcal{C}_g} |\tau(d)|}.
 \end{equation}
-A larger $\rho_g$ means that a given number of tokens represents more bytes in this corpus. Byte counts depend on encoding, so compare tokenizers on the same strings before drawing conclusions about languages. An alternative statistic, token fertility, counts tokens per unit such as a word. Report the segmentation rule used to define that unit, especially for scripts without spaces between words.
+Its reciprocal is tokens per byte. Fertility measured in tokens per word has a different denominator. A six-word string occupying 30 bytes and ten tokens has three bytes per token, one third of a token per byte and $10/6$ tokens per word. State the byte encoding and word boundaries. For scripts without whitespace between words, the choice of word segmenter can change the last ratio while leaving the first two unchanged.
 
 Suppose the same passage takes 100 tokens with one tokenizer and 140 with another. The second representation requires 40\% more prediction steps to reproduce the passage by ordinary autoregressive decoding. The corresponding wall time need not rise by 40\%. A larger vocabulary, different batch composition, or a change in cache traffic can alter the time per step.
 
@@ -149,7 +149,7 @@ If $\eta_{\mathrm{pad}}=0.55$, padding occupies 45\% of the available positions.
 
 Concatenating documents fills these slots. A slice of $T+1$ tokens can supply inputs $x_{1:T}$ and targets $x_{2:T+1}$. For independent documents, suppress the target that crosses each boundary and block attention to earlier documents. An end-of-sequence marker by itself accomplishes neither operation. If the intended training distribution is a continuous stream, cross-document conditioning may be deliberate. State which distribution the data loader implements.
 
-Read the packed row in the figure again. Both occurrences of E are legitimate targets. The first E should be predicted from $b$ and the second from $d$. It is the prediction made at the first E that would otherwise learn the unrelated token $c$. Inserting a start token for each document would give $a$ and $c$ their own prediction sites.
+In the packed row $(a,b,E,c,d,E)$, each E is a valid end target. The transition from E to $c$ is the exception. For the five next-token predictions the loss weights are $(1,1,0,1,1)$. The fourth prediction still has a second problem. When predicting $d$ from $c$, ordinary causal attention can read $a$ and $b$. Block that access as well. A separate start symbol for each document would also let us score its first token.
 
 Packing can move the bottleneck from arithmetic to input delivery. Precomputed offsets let workers read contiguous spans of a memory-mapped token file. Pinned host buffers and asynchronous copies can overlap transfer with computation. To diagnose a stall, compare step times on a fixed, already resident batch with those from the real loader. A large gap warrants tracing reads and copies before changing the model.
 
@@ -158,6 +158,25 @@ The logical score tensor has $BHT^2$ entries for batch size $B$, head count $H$ 
 Prebuilt binary shards require self-describing headers so training runs remain reproducible across machines. Writing a short preamble containing magic bytes, format version, integer data type, chunk length, and context block width lets loaders memory-map token arrays directly without guessing layout rules. Under distributed data parallelism, file readers must partition shards jointly across process rank and local worker ID, since partitioning by worker ID alone feeds identical batches to every GPU replica. Recording separator token IDs, block-shuffle seeds, file byte cursors, and mixture sampling states inside checkpoints enables deterministic mid-epoch resumption.
 
 Choosing the integer width of a binary token shard constrains which vocabularies it can represent. Toy character models and 50,257-token GPT-2 vocabularies fit comfortably inside unsigned 16-bit integers (\texttt{uint16}) because every ID sits below $65{,}536$, whereas modern 100k-plus multilingual vocabularies overflow 16 bits and require 32-bit storage or variable-length encoding. Preprocessing scripts should save a companion metadata file (such as \texttt{meta.pkl}) specifying integer dtype, tokenizer digest, vocabulary cardinality, special-token indices, split boundaries, and inter-document EOS conventions. Mismatching a \texttt{uint16} shard with a newer tokenizer yields valid tensor shapes filled with gibberish token sequences.
+
+\subsection{A Seven-Token Service Manual}
+\label{sec:manual-row}
+
+Write the following ten symbols in order and number them from zero. For this experiment each symbol is one token. P names the printer, R1 and R2 name the revisions, BOS starts a record and EOS ends it. PAD fills unused slots. A production tokenizer might split a number into several pieces.
+\[
+  \texttt{PAD,\ BOS,\ P,\ R1,\ R2,\ limit,\ 20,\ 30,\ pages,\ EOS}.
+\]
+
+The second revision sets a limit of 30 pages. Figure~\ref{fig:manual-shift} aligns the six predictions that its seven symbols supply. Read down column four. The input ends at \texttt{limit}. Its target is \texttt{30}, whose ID is 7. Calling the number itself the fourth input would put the answer on the wrong side of the prediction.
+
+\begin{figure}[htbp]
+\centering
+\FigManualRow{}
+\Description{The first six symbols form the input. The last six supply the targets. Column four pairs the word limit with the number 30. An answer-only mask scores columns four through six.}
+\caption{One record read two ways. The full objective scores all six columns. The answer-only objective starts at the number and includes the end marker.}\label{fig:manual-shift}
+\end{figure}
+
+Keep the row for the next chapter. Its input IDs are $(1,2,4,5,7,8)$ and its target IDs are $(2,4,5,7,8,9)$. Columns in the text start at one. In the program, column $t$ reads the prefix \texttt{row[:t]} and predicts \texttt{row[t]}. A changed value at index four must leave the prediction made from the first four inputs untouched.
 
 \section{Training Signals Beyond Pretraining}
 \index{supervised fine-tuning}\index{preference data}\index{reward signal}\index{synthetic data}
@@ -211,7 +230,7 @@ A held-out file may still have a close relative in training. In Figure~\ref{fig:
 \item[Contamination] Direct, paraphrased, or structural overlap between training corpora and evaluation benchmarks that inflates measured generalization.
 \item[Deduplication] Identifying and removing exact or near-identical text spans within a corpus or across train and evaluation splits.
 \item[Mixture weight] The relative token or document sampling probability assigned to an individual source within a multi-corpus training stream.
-\item[Sequence packing] Concatenating variable-length tokenized documents with boundary markers into uniform context blocks to eliminate padding waste.
+\item[Sequence packing] Placing several documents in one context block to reduce padding, with an explicit rule for attention and loss at each boundary.
 \item[Tokenizer-model coupling] The architectural binding between trained model weights and the exact vocabulary, merge table, special tokens, and templates used during training.
 \end{description}
 

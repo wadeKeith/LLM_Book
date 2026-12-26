@@ -11,22 +11,34 @@ Cheng Yin · 尹诚　[Project page / 项目主页](https://yincheng429.cn/LLM_B
 | English edition | 中文版 | Visual atlas · 图表对照手册 |
 | :---: | :---: | :---: |
 | [<img src="assets/cover-en.png" alt="English edition cover" width="225">](https://yincheng429.cn/LLM_Book/book/book.pdf) | [<img src="assets/cover-zh.png" alt="中文版封面" width="225">](https://yincheng429.cn/LLM_Book/book/book_zh.pdf) | [<img src="assets/cover-atlas.png" alt="中英图表对照手册封面" width="225">](https://yincheng429.cn/LLM_Book/book/atlas.pdf) |
-| 298 pages · 17 chapters | 310 页 · 17 章 | 143 pages · 中英对照 |
-| 78 figures · 46 tables | 78 幅图 · 63 张表 | 124 组中英图表 · 17 个实践案例 |
+| 308 pages · 17 chapters | 319 页 · 17 章 | 153 pages · 中英对照 |
+| 84 figures · 50 tables | 84 幅图 · 67 张表 | 134 组中英图表 · 17 个实践案例 |
 | [Download PDF](https://github.com/wadeKeith/LLM_Book/raw/refs/heads/main/book/book.pdf) | [下载中文 PDF](https://github.com/wadeKeith/LLM_Book/raw/refs/heads/main/book/book_zh.pdf) | [下载图表手册 PDF](https://github.com/wadeKeith/LLM_Book/raw/refs/heads/main/book/atlas.pdf) |
 
 A printer manual changes one number. An assistant keeps giving the old answer. Follow the failure from training data and attention to retrieval, decoding and evaluation. Each chapter ends with exercises and links one problem to a worked solution.
 
 同一份手册改了一个数字，助手为什么还在回答旧值？书中从分词、训练、推理一路追到检索与评测。中文版每章另有一个实践案例。手册把两种语言的同一幅图或同一张表排在一页，标出各自在书里的页码。
 
+### One manual, seven tokens · 从七个词元读到一次误判
+
+[Try the live experiment](https://yincheng429.cn/LLM_Book/#manual) or run the [Python example](examples/manual.py) from the repository root with Python 3.10 or later. It uses only the standard library.
+
+```bash
+python3 examples/manual.py
+```
+
+Start at [atlas p. 15](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=15). Follow the fourth prediction through attention, the readout and a gradient update. The same hand-set decoder then faces a correction to the manual. [Page 98](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=98) adds an irrelevant number, and [page 151](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=151) swaps its position with the verified limit.
+
+手册写着 30 页，公告更正为 20 页。如果提示里又出现一个无关页码 30，模型还知道该信谁吗？[在线试算](https://yincheng429.cn/LLM_Book/#manual)可以改动数字的顺序、权重和旋转角度。这个小模型的权重是为手算设计的，输出只用于验证推导。
+
 ### Where to start · 从这些例子开始
 
 | Question | Chapter | Atlas PDF |
 | --- | ---: | ---: |
-| Can an attention weight of zero still leak information? · 权重已经置零，信息还会泄露吗？ | 3 | [21](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=21) |
-| What does splitting a prefill change? · 工作量相同，怎样让用户少等八毫秒？ | 8 | [59](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=59) |
-| Which cover hides the cube? · 末帧相同，机器人该怎样选？ | 15 | [120–124](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=120) |
-| Can two averages agree despite poor calibration? · 置信度和正确率均值相同就够了吗？ | 16 | [130](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=130) |
+| Can an attention weight of zero still leak information? · 权重已经置零，信息还会泄露吗？ | 3 | [22](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=22) |
+| What does splitting a prefill change? · 工作量相同，怎样让用户少等八毫秒？ | 8 | [63](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=63) |
+| Which cover hides the cube? · 末帧相同，机器人该怎样选？ | 15 | [127–132](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=127) |
+| Can two averages agree despite poor calibration? · 置信度和正确率均值相同就够了吗？ | 16 | [139](https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=139) |
 
 [Chapter 15](book/chapters/ch15_multimodal_llms.tex) examines how [DeepThinkVLA](https://proceedings.colm.cc/paper_files/paper/2026/hash/9154c470923943f6268a7a9f961f8d66-Abstract-Conference.html) combines causal reasoning with parallel action prediction and how [SimpleMemVLA](https://arxiv.org/abs/2609.05533v2) uses a timestamped video history. The figures distinguish reported RoboMME results from a constructed cue-hiding example and a scheduling calculation.
 
@@ -34,7 +46,7 @@ A printer manual changes one number. An assistant keeps giving the old answer. F
 
 ## Build and edit
 
-The English manuscript uses `book/book.tex` and the bundled SNmono class. Compile the Chinese readable edition from `book/book_zh.tex` using XeLaTeX. The 78 diagrams and three cover designs share [editable TikZ source](book/illustrations.tex). The chapters contain the tables and [references.bib](book/references.bib) holds the citations.
+The English manuscript uses `book/book.tex` and the bundled SNmono class. Compile the Chinese readable edition from `book/book_zh.tex` using XeLaTeX. The 84 diagrams and three cover designs share [editable TikZ source](book/illustrations.tex). The chapters contain the tables and [references.bib](book/references.bib) holds the citations.
 
 ```bash
 make all       # English and Chinese manuscripts, plus PDF checks
@@ -63,9 +75,9 @@ Use `make manuscript-audit` for the complete check. The source comparison requir
 
 The bibliography checks cover publication-year fields, arXiv identifiers, DOI resolver URLs and undocumented insecure HTTP URLs. The rendered PDF reference check inspects the rendered bibliography. The source-leak check looks for unresolved commands. PDF checks enforce each exact current page count, current file-size range, blank-page set, low-text page set and English figure descriptions in `DescriptionTexts.txt`.
 
-The all-page check `make visual-full-check` renders both books at 72 dpi. `make visual-audit` writes 608 PNG files at 130 dpi, including 18 expected blank visual pages. The [inspection plan](notes/visual_audit.md) gives the page ranges. `make proofing-plan-check` checks the plan for a full human proofread. The automated review does not sign off those pages.
+The all-page check `make visual-full-check` renders both books at 72 dpi. `make visual-audit` writes 627 PNG files at 130 dpi, including 19 expected blank visual pages. The [inspection plan](notes/visual_audit.md) gives the page ranges. `make proofing-plan-check` checks the plan for a full human proofread. The automated review does not sign off those pages.
 
-The [alignment manifest](notes/bilingual_alignment_manifest.md) has 1421 source units, 1421 manifest rows, 1421 aligned units, 0 proofed units, 0 open units and 0 manifest errors. `make bilingual-print-plan` summarizes the coverage. `make bilingual-print-artifact-check` builds the separate 748-page proofing draft. See the [proofing log](notes/bilingual_print_proofing_log.md) for batch assignments.
+The [alignment manifest](notes/bilingual_alignment_manifest.md) has 1487 source units, 1487 manifest rows, 1487 aligned units, 0 proofed units, 0 open units and 0 manifest errors. `make bilingual-print-plan` summarizes the coverage. `make bilingual-print-artifact-check` builds the separate 777-page proofing draft. See the [proofing log](notes/bilingual_print_proofing_log.md) for batch assignments.
 
 ### Individual targets
 

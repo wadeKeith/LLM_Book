@@ -79,7 +79,7 @@ Rather than splicing visual vectors directly into the input token stream, Flamin
 Gated cross-attention keeps the text sequence compact and scales cleanly across multi-image comparisons or multi-frame video clips without exhausting positional embeddings. In return, engineers must maintain custom transformer blocks, allocate extra activation memory at multiple depths, and tune newly inserted parameters throughout the entire language model.
 
 \subsection{Architecture Tradeoffs}
-Table~\ref{tab:vlm-connectors} contrasts these three connector families across sequence cost, spatial retention, and engineering overhead.
+Table~\ref{tab:vlm-connectors} compares four ways to connect a vision encoder to a decoder. For each one, inspect the sequence the decoder receives and a test that would reveal lost spatial information.
 
 \begin{table}[htbp]
 \caption{The connector determines which image information reaches the decoder and where the cost is paid.}\label{tab:vlm-connectors}
@@ -181,6 +181,8 @@ Hybrid architectures divide labor according to what each objective handles best 
 
 Choosing an objective also dictates what signals are observable during serving and auditing. Causal decoders yield exact per-token log-probabilities and stream incremental chunks with low time-to-first-token. Diffusion and rectified-flow samplers instead expose solver step budgets, guidance multipliers, intermediate noisy latents, and whole-frame safety interceptors, while hybrids surface both sets of controls. Any rigorous technical report on a generative system should therefore specify the exact training loss, the discrete codebook or continuous latent space on which that loss operates, the pre-prompt and post-render safety screens active at serving time, and how output provenance metadata survives downstream editing.
 
+Put numbers on the crossing. Let the two target velocities be $(2,2)$ and $(2,-2)$ with equal conditional probabilities. At the shared midpoint the squared-error minimizer is $(2,0)$. One Euler step of size $0.1$ moves the sample by $(0.2,0)$. Following either training pair separately would also move it vertically by $0.2$ in one direction or the other. The local calculation does not determine the rest of the trajectory.
+
 At a crossing, a deterministic field sees the same input and time for two training targets. In Figure~\ref{fig:flow-crossing} the endpoints are paired with equal probability and the conditioning is the same. Minimizing the sum of two squared errors gives their mean velocity. The vertical components cancel, so the predicted direction follows neither individual path.
 
 \begin{figure}[htbp]
@@ -281,7 +283,29 @@ Video history takes time to process. Consecutive decisions may share a long pref
 \caption{Illustrative overlap between execution and prefill. The gap before the next chunk includes work requiring the newest observation. Bar lengths are schematic.}\label{fig:action-prefill}
 \end{figure}
 
-For example, suppose a chunk lasts 400 ms, shared prefill costs 300 ms and the remaining computation costs 90 ms. If prefill and execution start together on independent resources and the new observation arrives at the end of the 400 ms chunk, the ideal delay after arrival is $90+\max(0,300-400)=90$ ms. If prefill takes 520 ms the delay becomes 210 ms. These are scheduling calculations. A real measurement needs timestamps for capture, transfer, decision and the first action.
+Suppose a robot starts a 400 ms action chunk at time zero and receives its next observation at 400 ms. Processing the common history takes $P$ ms. The 90 ms of work that follows needs both the history and the new observation. With independent resources and a simultaneous start, the wait after observation is
+\[
+  d=90+\max(0,P-400)\quad\mathrm{ms}.
+\]
+With $P=300$ the model is ready at 490 ms. Can the controller use the command then? Suppose it accepts new commands only on a 25 Hz clock starting at zero. The neighboring ticks are at 480 and 520 ms. The first has passed, so the observation is already 120 ms old when the controller accepts the command.
+
+Table~\ref{tab:control-tick} compares the two clocks. In its first row the history work starts only when the observation arrives. In each row the controller accepts a command that is ready exactly on a tick. Recording the actual first motion would require another timestamp. Transmission, buffering and actuator dynamics are outside this example.
+
+\begin{table}[htbp]
+\caption{Illustrative timing in milliseconds. Ready and tick are measured from the start of execution. Age runs from observation arrival to command acceptance.}\label{tab:control-tick}
+\TableSetup{8}
+\begin{tabular}{@{}L{.30}R{.13}R{.20}R{.18}R{.19}@{}}
+\toprule
+\TableHead{Schedule} & \TableHead{$P$} & \TableHead{Ready} & \TableHead{Tick} & \TableHead{Age} \\
+\midrule
+\RowKey{Serial} & 300 & 790 & 800 & 400 \\
+\addlinespace[2pt]
+\RowKey{Overlap} & 300 & 490 & 520 & 120 \\
+\addlinespace[2pt]
+\RowKey{Long history} & 520 & 610 & 640 & 240 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{What a world model must predict}
 
@@ -331,7 +355,9 @@ Inside the input pipeline, a marker string such as \texttt{<image>} acts as a st
 
 Dynamic high-resolution tiling reveals just how fast one photograph expands into a long context prefix. To preserve crisp glyph edges on a wide screenshot or dense PDF page without squashing aspect ratios, modern preprocessors pad and slice the original image into a grid of native-resolution local tiles accompanied by one downsampled global overview thumbnail. When a Vision Transformer with patch stride $14$ processes a single $336\times336$ pixel crop, that crop alone emits $24\times24=576$ spatial patch vectors prior to pooling or compression. A four-tile split plus one overview thumbnail thus injects nearly three thousand visual tokens into a single user turn, coupling image preprocessing directly to key-value cache sizing and long-context serving budgets.
 
-Expand the placeholder, position information and target mask together. Suppose a single image marker becomes 64 vectors. Every later text position moves forward by 63 slots. In an assistant-only text objective the new visual positions condition the answer and contribute no direct text labels. Verify that the first supervised token still decodes to the beginning of the answer. An objective that also predicts image codes needs a different mask.
+Suppose one image marker at position five is replaced by 64 vectors. They occupy slots 5 through 68. The text token at position six moves to position 69. If it is the first scored answer token, the prediction comes from row 68. A loss weight of zero on the visual targets does not imply that all logits at visual positions should be discarded.
+
+In software that accepts an ignored label such as \texttt{-100}, assign it to image targets for this text-only loss. Preserve their visibility to later queries. If the model predicts image codes as well, construct a separate target rule for those codes. Verify the shifted pair at both ends of each span after expansion.
 
 \subsection{OCR, Charts, and Documents}
 Dense document pages strain visual encoders in ways natural photographs rarely do, requiring sub-patch character legibility, strict column and row alignment, key-value association across whitespace, and multi-cell arithmetic. Raising tile limits restores legibility at a steep quadratic prefill penalty. Architects therefore weigh end-to-end pixel reading against hybrid pipelines that run a dedicated optical character recognition engine first and pass extracted text strings plus bounding-box coordinates into the language prompt. Dedicated OCR engines return crisp character strings and exact bounding boxes at low compute cost, whereas native pixel-to-text VLMs jointly interpret typography, arrows, and page hierarchy without cascading segmentation failures, though they occasionally substitute plausible words when small fonts blur.
@@ -424,7 +450,7 @@ Standing up and auditing a domain-specific VLM pipeline follows eight concrete e
     \item Scope the target visual distribution up front, distinguishing natural photographs, UI screenshots, multi-column PDFs, statistical plots, continuous video, or specialized medical scans.
     \item Choose a pretrained vision backbone whose native patch stride matches target detail, and decide whether compute permits unfreezing top vision blocks alongside the connector.
     \item Select a projection, query bottleneck, or cross-attention connector whose per-image visual token count fits within target prefill latency and KV-cache memory limits.
-    \item Lock down a deterministic chat serialization template together with exact splice semantics, tile ordering, and minus-one-hundred label masking around image spans.
+    \item Render the same conversation twice. Compare tile order, the final visual position and the first scored target by index. Check that the loss function recognizes the chosen ignore value.
     \item Run a frozen-backbone connector warm-up stage before full instruction tuning whenever wiring together separately pretrained vision and language checkpoints.
     \item Construct disaggregated test slices covering fine object perception, dense OCR, spatial relations, quantitative chart reading, blind text-leakage baselines, and typographic jailbreaks.
     \item Profile serving throughput by timing vision encoding, connector projection, quadratic LLM prefill, and autoregressive decoding as separate stages under realistic tile counts.
@@ -441,7 +467,7 @@ Standing up and auditing a domain-specific VLM pipeline follows eight concrete e
     \item[Unified understanding-generation model] Single model or coupled architecture capable of both analyzing input media and synthesizing or editing output media through one interface.
     \item[Any-to-any model] Foundation system that ingests and generates across three or more distinct modalities such as text, images, audio, speech, and video.
     \item[Diffusion model] Generative model trained to invert progressive noise corruption through iterative denoising over pixels, discrete tokens, or continuous latents.
-    \item[Rectified flow] Continuous generative formulation that fits a deterministic velocity field transporting noise samples along straight paths toward clean data distributions.
+    \item[Rectified flow] A generative method that regresses a velocity field against velocities along straight interpolations between endpoint pairs. Integrated trajectories can curve.
     \item[VLA model] Vision-language-action policy that maps camera observations, state history, and natural-language goals to discrete or continuous motor commands.
     \item[World model] Predictive dynamics or generative simulator that estimates how environment states or observations evolve conditioned on candidate actions.
     \item[Visual hallucination] Generated statement asserting objects, text, attributes, or spatial relations unsupported by the accompanying visual input.
@@ -451,7 +477,7 @@ Standing up and auditing a domain-specific VLM pipeline follows eight concrete e
 
 \section{Exercises}
 \begin{enumerate}
-    \item Write out the full symmetric CLIP contrastive objective explicitly for a minibatch of three matched image-text pairs. List every numerator similarity term, every denominator sum, and label all three positive pairs alongside all six ordered negative pairs.
+    \item Let the matrix of exponentiated, temperature-scaled similarities for three paired examples be $((4,1,1),(2,3,1),(1,1,6))$ in row order. Compute the three image-to-text losses, the three text-to-image losses and their equally weighted mean. Why can one matched pair have different losses in the two directions?
     \item Trace a single RGB image through a frozen patch vision encoder, a two-layer MLP connector, an image placeholder splice, and the first decoder self-attention block. Specify exact four- or three-dimensional tensor shapes at every step for your chosen resolution and patch stride.
     \item\label{ex:guided-15} A processor emits five square views of $336\times336$ pixels, one global and four crops. Count the $14\times14$ patches without overlap, then derive the count after merging disjoint two-by-two groups. Specify which positions receive text-generation loss.~\hyperref[sol:guided-15]{\textcolor{Sea}{\textit{Solution}}}.
     \item Contrast a dense linear projection preserving all patch features against a thirty-two-token Q-Former bottleneck for a financial PDF question-answering pipeline. Quantify how prefill sequence length scales with page crops and identify two failure modes specific to query compression.

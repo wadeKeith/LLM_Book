@@ -9,7 +9,7 @@
 \index{alignment}\index{alignment!preference modeling}\index{alignment!proxy optimization}\index{preference modeling}\index{reward model}
 Two answers quote the right page limit. One gives the number alone. The other cites the manual but adds a paragraph that the user did not request. Which response is preferable depends on the task. A technician checking a number at a busy desk may want a different answer from a reviewer tracing the source of a decision. A preference label only becomes interpretable once we know which reader the annotator was asked to represent.
 
-Post-training pipelines therefore build a behavioral control loop around a capable base generator. Starting from a supervised reference policy, the system samples candidate responses to prompts, collects pairwise judgments from human raters or automated judges, fits a scalar reward or direct preference objective, and shifts the active policy toward higher-ranked completions while penalizing divergence from the reference policy. This framework grew out of deep reinforcement learning from human preferences~\cite{christiano2017deep}, early language-model preference tuning~\cite{ziegler2019finetuning,stiennon2020learning}, and instruction-following RLHF~\cite{ouyang2022training}. Gains on preference benchmarks reflect optimization against a learned proxy rather than verified alignment, because that proxy remains incomplete, context-dependent, and susceptible to exploitation.
+A human ranking supplies a comparison under a particular instruction. Early work learned a reward from such comparisons~\cite{christiano2017deep}, including preferences over language-model outputs~\cite{ziegler2019finetuning,stiennon2020learning}. Instruction-following systems have also used a learned reward to update a supervised policy~\cite{ouyang2022training}. Before choosing a training objective, keep the prompt and both replies. Otherwise a later reader cannot tell whether the judge preferred the source citation, the extra explanation or simply the longer answer.
 
 Figure~\ref{fig:preference-learning-loop} previews a calculation we will derive later. For the same prompt, two policies assign different odds to the preferred response relative to its alternative. A pairwise objective can compare those odds without specifying how probability is divided among every other possible answer. That convenience also limits what we can conclude from a high score on the pair.
 
@@ -44,7 +44,7 @@ Recording these fields determines what downstream optimization actually targets.
 \subsection{Sampling Candidate Responses}
 The sampling distribution of candidate pairs defines what comparisons can teach. Drawing both completions from the same weak supervised checkpoint exposes only local variations around that policy. Pairing outputs from a stronger external model against the current policy risks teaching the reward model to mimic the external model's surface style. Raising decoding temperature reveals diverse failure modes but can bias raters toward basic grammatical fluency, whereas pre-filtering candidates with a safety classifier starves the dataset of dangerous negatives and leaves the reward model blind to severe harms.
 
-Denote by $q(y \mid x)$ the joint sampling distribution used to generate response candidates during data collection. A reward model fitted to pairs drawn from $q$ estimates relative quality most accurately within the support of $q$. Once policy optimization begins, however, the updated generator $\pi_\theta$ shifts probability mass toward completions that rarely appeared under the collection distribution. In this distribution shift, the optimizer actively seeks sequences that maximize the learned reward proxy, often landing on unannotated regions of text space where the proxy extrapolates poorly.
+Write $q(y\mid x)$ for the conditional distribution of a candidate given the prompt. Two independent draws from the same sampler have joint probability $q(y_1\mid x)q(y_2\mid x)$. Mining the best and worst of eight samples induces a different distribution over pairs. In particular, a ranker that separates extremes may still fail on two almost correct replies. Keep a test set of close comparisons when changing the sampler.
 
 \subsection{Annotation Protocols}
 To reduce arbitrary rater drift, an annotation rubric breaks response quality into inspectable dimensions. A practical assistant protocol typically evaluates five distinct properties.
@@ -154,17 +154,23 @@ Because sequence space is exponentially large, implementations approximate the K
       &= k_1+\cdots+k_T.
     \end{aligned}
 \]
-For a complete response sampled from the current policy, the sum is the log ratio of the two sequence probabilities. Its expectation is the forward KL divergence, assuming common support and consistent stopping rules. A particular sampled sum can be negative. That observation does not contradict nonnegativity of the expectation. In an implementation that subtracts $\beta k_t$ as it generates tokens and adds the terminal score $r_\phi(x,y)$, check that the sum of shaped rewards recovers the intended sequence objective on the sampled trajectory.
+At a prefix where the sampling policy and reference assign probabilities $(0.8,0.2)$ and $(0.5,0.5)$, drawing the second token gives $k_t=\ln(0.4)<0$. The conditional KL divergence instead averages both possibilities and equals $0.8\ln(1.6)+0.2\ln(0.4)\approx0.193$ nats. A sampled log ratio can be negative even though its expectation is nonnegative.
+
+On a complete response drawn from $\pi_\theta$, the sum is the log ratio of the two sequence probabilities. Its expectation is $K_\theta(x)$ when the policies have common support and the same stopping convention. For a fixed PPO rollout batch, use the sampling policy $\pi_{\mathrm{old}}$ in the numerator of the stored ratios $k_t^{\mathrm{old}}$. With one score at termination and no discount, the return from step $t$ is
+\[
+   G_t=r_\phi(x,y)-\beta\sum_{j=t}^{T} k_j^{\mathrm{old}} .
+\]
+Check this convention by working backward from $G_T$. Once optimization changes the policy, the old samples are no longer fresh draws from the new one. Recomputing the numerator with updated weights on the same tokens does not restore the expectation identity.
 
 \subsection{PPO Mechanics}
-Proximal Policy Optimization (PPO) updates the generator from batches of sampled rollouts while constraining how far token probabilities can move in one gradient step~\cite{schulman2017proximal}. Letting $\theta_{\mathrm{old}}$ denote the policy parameters that generated the current rollout batch, each token carries an importance-sampling probability ratio
+Proximal Policy Optimization (PPO) uses a clipped surrogate to reduce the incentive for large probability changes~\cite{schulman2017proximal}. At the same prefix, compare the current policy with the policy that sampled the batch. The probability ratio is
 \[
     \rho_t(\theta)
     =
     \frac{\pi_\theta(y_t\mid x,y_{<t})}
          {\pi_{\theta_{\mathrm{old}}}(y_t\mid x,y_{<t})}.
 \]
-Pairing this ratio with a token-level advantage estimate $A_t^{\mathrm{adv}}$ produces the clipped surrogate objective
+For an advantage estimate $A_t^{\mathrm{adv}}$, the clipped surrogate below averages over valid response tokens in the batch. Averaging within each response first would give a short reply more weight per token.
 \[
     \begin{aligned}
     u_t(\theta) &= \rho_t(\theta)A_t^{\mathrm{adv}},\\
@@ -221,16 +227,16 @@ Direct preference optimization (DPO) starts from a KL-regularized reward objecti
   \pi_{\mathrm{ref}}(y\mid x)
   \exp(r(x,y)/\beta),
 \]
-where $Z(x)$ normalizes over responses. To check optimality, substitute this distribution into the regularized objective. For any candidate policy $\pi$ the value is $\beta\log Z(x)-\beta D_{\mathrm{KL}}(\pi\Vert\pi_r)$, maximized at $\pi_r$. Taking logarithms of the displayed solution and parameterizing the policy by $\theta$ gives
+where $Z(x)$ normalizes over responses. Substitution shows that for any candidate policy $\pi$ on this support the objective is $\beta\log Z(x)-\beta D_{\mathrm{KL}}(\pi\Vert\pi_r)$. It reaches its maximum at $\pi_r$. Taking logarithms gives an identity for that optimum,
 \[
     r(x,y)
     =
     \beta \log
-    \frac{\pi_\theta(y\mid x)}
+    \frac{\pi_r(y\mid x)}
          {\pi_{\mathrm{ref}}(y\mid x)}
     + C(x),
 \]
-with $C(x)=\beta\log Z(x)$. The sign is positive because the log probability of the optimal policy contains $-\log Z(x)$. When the two responses share exactly the same prompt, subtracting the implied rewards cancels $C(x)$. Substitution into the Bradley-Terry likelihood gives
+with $C(x)=\beta\log Z(x)$. Its sign is positive because $\log\pi_r$ contains $-\log Z(x)$. In a comparison at one prompt the two copies of $C(x)$ cancel. DPO now models the remaining difference with a trainable policy $\pi_\theta$ in place of $\pi_r$. This is a parameterization of the comparison. It does not assert that the current iterate is already optimal for the original reward. The Bradley-Terry loss becomes
 \[
     \begin{aligned}
     m_\theta(x,y)
@@ -273,6 +279,31 @@ Correct token masking determines whether a DPO implementation actually computes 
   \end{aligned}
 \]
 The response indices exclude prompt positions and padding. Include the end-of-turn token consistently if it is part of the modeled response. Use identical token IDs, truncation and masks for the policy and the frozen reference. Summing token log probabilities recovers the log probability of that response. Replacing the sum with a mean changes the objective and the influence of length. Test a pair with unequal lengths to make that difference observable.
+
+\subsection{Can an Identical Suffix Cancel?}
+\label{sec:manual-preference}
+
+Use the manual model before the Chapter 6 update as the reference and the model with $w$ raised by $0.1$ as the policy. Keep the prompt \texttt{BOS P R2 limit} fixed. For one-token responses, the log odds of 30 against 20 grow by $0.2$. At $\beta=1$ the implied preference probability is $\sigma(0.2)\approx0.550$. It is a model of a comparison, distinct from the chance of emitting 30.
+
+Now score \texttt{pages EOS} as part of both responses. After 30, the next query sees two positive values. After 20, the two values cancel. The identical suffix therefore has different conditional probabilities. Summing the last column of Table~\ref{tab:suffix-terms} gives a margin near $0.1803$. Using only the first row would answer a different question.
+
+\begin{table}[htbp]
+\caption{Token contributions to the preference margin. Each middle entry is the natural log of the policy probability divided by the reference probability at the same prefix.}\label{tab:suffix-terms}
+\TableSetup{6}
+\begin{tabular}{@{}L{.27}R{.25}R{.24}R{.24}@{}}
+\toprule
+\TableHead{Position} & \TableHead{30 path} & \TableHead{20 path} & \TableHead{Difference} \\
+\midrule
+\RowKey{Number} & $+0.0818$ & $-0.1182$ & $+0.2000$ \\
+\addlinespace[2pt]
+\RowKey{pages} & $-0.0116$ & $0$ & $-0.0116$ \\
+\addlinespace[2pt]
+\RowKey{EOS} & $-0.0081$ & $0$ & $-0.0081$ \\
+\addlinespace[2pt]
+\RowKey{Full response} & $+0.0621$ & $-0.1182$ & $+0.1803$ \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 Sequence-length truncation belongs in token space rather than raw character counts. Most DPO data collators enforce distinct caps via \texttt{max\_prompt\_length}, \texttt{max\_target\_length}, and overall \texttt{max\_length} parameters. Data preparation scripts should log exact drop and truncation rates under each cap and verify that neither chosen nor rejected completions get clipped disproportionately. Asymmetric truncation quietly corrupts training pairs by slicing off final reasoning steps or end-of-sequence tokens on longer answers, teaching the model spurious artifacts around the length cutoff.
 
@@ -420,12 +451,12 @@ You can assemble a disciplined, end-to-end preference-tuning workflow on modest 
 
 \section{Exercises}
 \begin{enumerate}
-    \item Fit a Bradley-Terry reward model on synthetic pairwise comparisons with known true utilities, sweep random label-flip probabilities from zero to 0.4, and plot held-out ranking accuracy alongside a binned reliability curve.
+    \item Generate pairs with a known nonzero utility gap. Draw labels from a Bradley-Terry model, then flip training labels independently with probabilities from zero to 0.4. Keep a clean test split. Compare agreement with the true utility order and calibration against the uncorrupted preference probabilities.
     \item Write out a formal MDP specification for single-turn chat generation that identifies the state space, token action space, deterministic transition rule, stopping conditions, per-step KL-shaped reward, and undiscounted horizon choice.
-    \item Sample fifty completions from an instruction-tuned checkpoint, compute per-token log-probability ratios against a frozen reference checkpoint, extract the five highest-KL tokens and sequences, and explain what lexical or stylistic shifts drove those spikes.
+    \item Sample fifty replies from a fixed policy. Against a frozen reference, list the five largest sampled token log ratios and the five largest sequence sums. At one of those prefixes, compute the exact conditional KL over the vocabulary. Explain why the largest sampled ratio need not identify the largest conditional KL.
     \item\label{ex:guided-13} Maximize the KL-regularized expected reward objective using a Lagrange multiplier for probability normalization to derive $\pi_r(y\mid x)\propto\pi_{\mathrm{ref}}(y\mid x)\exp(r(x,y)/\beta)$, then show algebraically how the prompt partition function cancels inside a Bradley-Terry pairwise difference.~\hyperref[sol:guided-13]{\textcolor{Sea}{\textit{Solution}}}.
     \item Implement a masked PyTorch or NumPy DPO loss over batches of chosen and rejected token log-probabilities, run updates across three values of $\beta$, and report how gradient norms and implicit reward margins scale.
-    \item Write an automated unit test for a DPO batch collator that verifies prompt tokens, pad tokens, and asymmetrically truncated suffixes receive zero weight in both chosen and rejected sequence log-probability sums.
+    \item Test a DPO collator on a pair that exceeds the response budget on one side only. Reject the pair under one policy and truncate it under another. Verify that prompt and padding terms are excluded, both models score identical retained tokens, and the report distinguishes the two policies.
     \item Train DPO and either ORPO or SimPO on an identical preference split, then deliver a comparison table reporting mean generation length, validation log-probability margins, and scores on two held-out cross-domain capability tasks.
     \item Draft an explicit three-tier safety rubric for one technical domain first, then author ten comply prompts, ten refuse prompts, and ten redirect boundary prompts annotated with expected safe response behavior under that rubric.
     \item Collect twenty prompt-pair completions, score every pair twice using written rubrics that rank concision first versus completeness first, and report the percentage of pairs whose preference winner flips between protocols.

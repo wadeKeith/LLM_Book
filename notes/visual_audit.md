@@ -8,23 +8,23 @@ The two editions use shared vector diagrams. English and Chinese labels, all tab
 
 - `make visual-smoke-check` renders a sample of 16 English and 18 Chinese pages.
 - `make visual-full-check` performs the all-page inspection at 72 dpi.
-- `make visual-audit` produces 608 PNG images at 130 dpi. The directory defaults to `/tmp/llm_book_visual_audit`. Set `VISUAL_AUDIT_DIR` to an empty working directory to keep separate proofs.
+- `make visual-audit` produces 627 PNG images at 130 dpi. The directory defaults to `/tmp/llm_book_visual_audit`. Set `VISUAL_AUDIT_DIR` to an empty working directory to keep separate proofs.
 
 | Edition | Physical pages | File prefix | Pages |
 | --- | --- | --- | ---: |
-| English | `1--298` | `en_pages` | 298 |
-| Chinese | `1--310` | `zh_pages` | 310 |
+| English | `1--308` | `en_pages` | 308 |
+| Chinese | `1--319` | `zh_pages` | 319 |
 
-The 2 visual-audit page ranges cover 608 visual-audit PNGs, including 18 expected blank visual pages. English pages 2, 4, 6, 16, 18, 28, 40, 42, 54, 66, 114, 130, 132, 144, 158, 172, 244, and 280 are the intentional blank versos. The Chinese edition has no blank page. The first cover in each language uses an illustrative motif and contributes no data to a figure. The separate 143-page atlas groups 78 diagrams and 46 tables in both languages, followed within each chapter by a Chinese practice case. Its pages are checked separately from the two manuscripts.
+The 2 visual-audit page ranges cover 627 visual-audit PNGs, including 19 expected blank visual pages. English pages 2, 4, 6, 16, 18, 28, 42, 114, 132, 144, 158, 170, 172, 188, 210, 226, 270, 282, and 290 are the intentional blank versos. The Chinese edition has no blank page. The first cover in each language uses an illustrative motif and contributes no data to a figure. The separate 153-page atlas groups 84 diagrams and 50 tables in both languages, followed within each chapter by a Chinese practice case. Its pages are checked separately from the two manuscripts.
 
 ## Current Rendered Text Fingerprints
 
-- English PDF text SHA-256: `eb7a5b290f5b77ec81663df6c946c6753cbffe17e24b967716ea8476d5a23b5e`.
-- Chinese PDF text SHA-256: `293468e4b5a0a905e0b432bf45a3a86d531a36e2310ca60b9d46d59c8fb9ddfd`.
+- English PDF text SHA-256: `8a2c46d3c4f7eab7530669775fa3b223563ea68cbe46aaf145356c200d415c78`.
+- Chinese PDF text SHA-256: `87a277659111e59aa497df1d127bf319d8426687a54c7067d038d451241be510`.
 
 The verification uses `pdftotext -layout`. See the human reading plan separately. Matching text does not by itself certify the visual layout.
 
 ## Audit comparison hashes
 
-- English visual-audit text SHA-256: eb7a5b290f5b77ec81663df6c946c6753cbffe17e24b967716ea8476d5a23b5e
-- Chinese visual-audit text SHA-256: 293468e4b5a0a905e0b432bf45a3a86d531a36e2310ca60b9d46d59c8fb9ddfd
+- English visual-audit text SHA-256: 8a2c46d3c4f7eab7530669775fa3b223563ea68cbe46aaf145356c200d415c78
+- Chinese visual-audit text SHA-256: 87a277659111e59aa497df1d127bf319d8426687a54c7067d038d451241be510

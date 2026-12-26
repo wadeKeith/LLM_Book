@@ -58,6 +58,7 @@
 \AtlasTitle{bpe-merges}{从字符到子词的两次合并}
 \AtlasTitle{token-rate}{同一段文本的两种计价单位}
 \AtlasTitle{document-shares}{按文档抽样为何改变词元比例}
+\AtlasTitle{manual-shift}{七个符号怎样产生六次预测}
 \AtlasTitle{split-families}{把同源文件分到同一侧}
 \AtlasTitle{read-order}{从数据快照重建一条训练样本}
 
@@ -76,6 +77,7 @@
 \AtlasTitle{tied-embedding}{同一张词表矩阵的两种用法}
 \AtlasTitle{decoding-controls}{解码规则与边界条件}
 \AtlasTitle{temperature-curves}{温度如何改变同一对候选的概率}
+\AtlasTitle{manual-mass}{同一个答案，两个不同的分母}
 \AtlasTitle{cache-clock}{刚生成的词元何时进入缓存}
 \AtlasTitle{gpt-generation-loop}{采样前保留多少概率质量}
 \AtlasTitle{dialogue-diff}{查找聊天模板的第一个错位}
@@ -86,12 +88,14 @@
 \AtlasTitle{rotary-offset}{旋转角度与相对位置}
 \AtlasTitle{rotary-waves}{不同频率如何区分相对位移}
 \AtlasTitle{attention-variants-kv}{每个词元需要多少缓存}
+\AtlasTitle{latent-rotation}{同一份缓存为何得到不同分数}
 \AtlasTitle{expert-loads}{相同的激活数，不同的专家负载}
 \AtlasTitle{decoder-counts}{一个解码器块的参数分布}
 \AtlasTitle{qkv-audit}{核对解码器配置}
 
 % 优化与预训练
 \AtlasTitle{pretraining-control-loop}{学习率曲线上的三个检查点}
+\AtlasTitle{manual-gradient}{逐列拆解一次参数更新}
 \AtlasTitle{pretraining-bookkeeping}{从训练记录定位数据变化}
 \AtlasTitle{adam-impulse}{一次梯度脉冲会持续影响多少步}
 \AtlasTitle{norm-clip}{限制梯度的长度还是坐标}
@@ -139,6 +143,7 @@
 \AtlasTitle{rank-one-values}{七个参数如何决定十二个更新量}
 \AtlasTitle{quant-scale-cost}{四比特编码之外的尺度成本}
 \AtlasTitle{adapter-target-counts}{相同秩下，目标矩阵如何影响参数量}
+\AtlasTitle{adapter-traffic}{八个请求需要读几份权重}
 \AtlasTitle{lora-rank-accounting}{LoRA 的秩、参数量与存储量}
 \AtlasTitle{adapter-switch}{在同一基座上切换两个适配器}
 
@@ -156,6 +161,7 @@
 \AtlasTitle{latent-paths}{整段边缘化与逐词元边缘化}
 \AtlasTitle{rag-design-choices}{哪一步丢掉了支持段落}
 \AtlasTitle{reranker-cutoff}{证据能否跨过重排截断线}
+\AtlasTitle{bulletin-conflict}{当版本号和新公告相互矛盾}
 \AtlasTitle{retrieval-coverage}{检索命中与完整覆盖的区别}
 \AtlasTitle{memory-lifetime}{一条记录何时可以送入提示}
 \AtlasTitle{critical-route}{并发读取的总工作量和等待时间}
@@ -168,6 +174,7 @@
 \AtlasTitle{reward-overoptimization}{长度奖励如何颠倒排序}
 \AtlasTitle{ppo-signed-clip}{优势为负时，裁剪发生在哪一侧}
 \AtlasTitle{pair-odds}{相同的偏好概率，不同的回答分布}
+\AtlasTitle{suffix-terms}{后缀相同，条件概率为何不同}
 \AtlasTitle{odds-slope}{偏好间隔与概率曲线}
 \AtlasTitle{preference-failure-modes}{偏好学习的成对对照}
 \AtlasTitle{judge-reversals}{胜率相同，位置偏差可以完全不同}
@@ -194,11 +201,13 @@
 \AtlasTitle{robomme-interfaces}{同一训练设置下，历史怎样进入策略}
 \AtlasTitle{vla-interventions}{把历史干预与解码干预分开}
 \AtlasTitle{action-prefill}{执行动作时预填充历史}
+\AtlasTitle{control-tick}{模型算完时，控制器能立刻用吗}
 \AtlasTitle{visual-budget}{图像位置怎样放大注意力开销}
 \AtlasTitle{video-sampling}{比较同一视频的两种采样方式}
 
 % 评测、安全与治理
 \AtlasTitle{evaluation-evidence-loop}{从十二道分歧题重建正确率}
+\AtlasTitle{notice-grid}{只看对角线会漏掉什么}
 \AtlasTitle{ties-rate}{同一批盲评可以算出几种胜率}
 \AtlasTitle{claims-vs-coverage}{说对了几句，又答了几问}
 \AtlasTitle{calibration-bins}{平均数相等，为什么仍未校准}
@@ -215,6 +224,7 @@
 \AtlasTitle{frontier-evidence-ladder}{复现能支持多大范围的结论}
 \AtlasTitle{frontier-evidence-matrix}{为研究结论寻找反例}
 \AtlasTitle{budget-frontier}{先筛掉不可行的方案，再比较质量}
+\AtlasTitle{manual-order}{改变数字顺序，答案就该改变吗}
 \AtlasTitle{replication}{从榜单回到可复现的结论}
 
 % 记号、实验记录、解答与术语
@@ -225,13 +235,13 @@
 \BookCover{CoverViolet}{尹诚\quad Cheng Yin}{中英对照\quad / \quad BILINGUAL}
   {\heiti\fontsize{50}{65}\selectfont 图表对照手册\\[6pt]\rmfamily\fontsize{37}{43}\selectfont Visual Atlas}
   {\heiti\fontsize{23}{28}\selectfont 大语言模型与生成式基础模型}
-  {修订稿\quad 2026 年 12 月 26 日}{141 组图表}
+  {修订稿\quad 2026 年 12 月 26 日}{151 组图表}
 \clearpage
 \hypertarget{list}{}\pdfbookmark[0]{图表目录}{toc}
 \ChapterLabel{图表对照手册}{尹诚\quad/\quad 2026}
 \UnitTitle{按章查阅}
 \vspace{4mm}
-{\small 全册收录 78 幅图和 46 张表的中英对照，另有 17 个中文实践案例。点击章名跳转，点击页底的“返回目录”回到这里。图表旁的页码和文献编号以各版书内标注为准。\par}
+{\small 全册收录 84 幅图和 50 张表的中英对照，另有 17 个中文实践案例。点击章名跳转，点击页底的“返回目录”回到这里。图表旁的页码和文献编号以各版书内标注为准。\par}
 \vspace{5mm}\Hairline
 \input{atlas-pages}
 \end{document}

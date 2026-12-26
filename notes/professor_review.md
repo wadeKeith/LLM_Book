@@ -8,6 +8,16 @@ This is the editor's technical re-evaluation of the revised manuscript, performe
 
 The primary text is `book/book.tex`. The Chinese readable edition in `book/book_zh.tex` contains additional practical material and is not a paragraph-for-paragraph translation. The tests include calculations on specified inputs, figure and table reading, source and citation checks, and bidirectional navigation between selected exercises and solutions. `make manuscript-audit` checks the recorded state. `make visual-audit` renders the pages. Neither substitutes for author approval.
 
+### Cross-chapter revision and experimental checks
+
+The editor compared the two editions with a model-assisted technical review. Suggestions were checked against the source, equations and worked examples. The review was advisory. It did not confer external approval. The companion program uses a hand-specified decoder and performs no training run on a public benchmark.
+
+- Chapters 1–4 connect the manual to a single sequence and a shifted loss mask. The worked attention row gives 1 and 0.5 in the two heads. Restricted sampling gives 0.75 to 30, full-vocabulary sampling 0.25. Top-two filtering can select padding rather than the other number.
+- Chapters 5–9 check the position-dependent transform in latent attention, six individual gradients, aggregation across replicas, cache invalidation and supervision of the last three targets. The program compares analytical gradients with finite differences. The serving exercise accounts separately for allocated blocks and occupied slots.
+- Chapters 10–13 check the rank-one change to the output projection, weight reads, source-specific loss denominators, conflicting bulletins and suffix probabilities. The one-token preference margin is 0.2. The full response including the common suffix yields approximately 0.1803.
+- Chapters 14–17 distinguish the two R1 training histories, specify population normalization, separate decision completion from the controller tick and test the response under all four cue combinations. The final plot comes from the reference calculation in `examples/manual.py`. Position sensitivity alone does not establish source attribution.
+- All 126 combinations of token order, initial numeric weight and rotation angle in the browser exercise were compared with the Python calculation, including ties.
+
 ### Checks on the added illustrations
 
 The December 26 pass paired the new diagrams and tables by label across the two editions. It checked the following reference calculations and interpretation boundaries in addition to the chapter matrix.
@@ -20,7 +30,7 @@ The December 26 pass paired the new diagrams and tables by label across the two 
 - Chapter 15. Compared the DeepThinkVLA visibility diagram with the causal reasoning and parallel action stages. Checked the SimpleMemVLA video history and subtask interface, the reported 56.8 percentage-point gap, and the 90 ms and 210 ms scheduling examples. The timing examples and occluded-cube illustration are constructed. This check did not run robot experiments.
 - Chapters 16–17. Recomputed the three tie conventions, calibration gaps, policy-row denominators, throughput interaction and the best discrete policy under the specified cost limit.
 
-The final PDF check matched 68 exercise and solution destinations, including return links to the first line of the exercise in English Chapter 5 and Chinese Chapter 15. In the atlas, all 18 contents entries, 141 plate bookmarks and 141 links back to the contents resolve to their intended pages.
+The final PDF check matched 68 exercise and solution destinations, including the extended cache question in Chapter 8 and the multimodal exercise in Chapter 15. In the atlas, all 18 contents entries, 151 plate bookmarks and 151 links back to the contents resolve to their intended pages.
 
 ## Current Chapter Source Fingerprints
 
@@ -28,23 +38,23 @@ The digests cover the current English chapter sources after stripping comments. 
 
 | Chapter file | Comment-stripped source SHA-256 |
 | --- | --- |
-| book/chapters/ch01_what_makes_language_models_large.tex | `96513967e5d1194add08020afb5f76bfa530cad68088e4b05f6adc6261c1619a` |
-| book/chapters/ch02_tokens_corpora_training_signals.tex | `a59d96a6eccc078ace7ad8bf5f395a301860f1dad7fab179900a2405c7421c30` |
-| book/chapters/ch03_transformer_mechanics.tex | `3403d2da01121c52cd53b8f0c6839dec15b7e04948ab0957eb6c54d2695dfcd4` |
-| book/chapters/ch04_from_transformer_to_gpt.tex | `a5fb2e71500873a954285e52f95c826ade6b6334e7d9e77fc52a18e14274ee3d` |
-| book/chapters/ch05_llama_class_architectures.tex | `a1e0e56693ebe930725c9d17474b93f0d82d9eabfd5c04b613049587bfeb190b` |
-| book/chapters/ch06_optimization_pretraining.tex | `cdb114ec7b1477dec25a26b11317ee92e44f57b5a094a7a8fa2ff1836c1246ed` |
-| book/chapters/ch07_distributed_training_systems.tex | `fd90fc44574797288f6059a8edeb09bd22f29a66329bae7c449e8e5be28d229e` |
-| book/chapters/ch08_inference_serving.tex | `fdc0cc826ae026abf0c034536e69af111287e4abdfec64a0a5293ce88785fbb8` |
-| book/chapters/ch09_supervised_instruction_tuning.tex | `3ccbc5a3b9b8bc13ff371bdf94e3a904ec32f3f2f247edd81aafb70dc4d539c1` |
-| book/chapters/ch10_parameter_efficient_adaptation.tex | `d4a94df2dc8ddea021ac0f563f1bc443b6557a38cca851a5edceb971042d4c38` |
-| book/chapters/ch11_domain_language_adaptation.tex | `45fd355cf60687a1651cf6f4852222f4c53600a5ea3fed6553dfd78711f0ad26` |
-| book/chapters/ch12_retrieval_tools_agents.tex | `19fa2b0d78dc69231d15cadfd0304fc7bc7c89ca8e2376e38c6c551bccf74b83` |
-| book/chapters/ch13_preference_learning_alignment.tex | `b09ae8082db1fab8f67427cbfdc3296b993f5936677a47e67337f091fc1b5cd3` |
-| book/chapters/ch14_reasoning_test_time_compute.tex | `a18569f7957a559c152a775fd2c016dcc2c666b75514b23d379a8e37ccb140ba` |
-| book/chapters/ch15_multimodal_llms.tex | `b7acc91cbb23026b7ccce2755d444540c991f299ae0ded0a96271dc1304ef46e` |
-| book/chapters/ch16_evaluation_safety_governance.tex | `a0c1492979d00b915e0cf55c2e3df58f280b4d5cccedfd283a211c45089b19c4` |
-| book/chapters/ch17_research_frontiers_practice.tex | `34196be8bcb0f4d6146c21bb736e337eaa2384489936d125a7573905149ef2fa` |
+| book/chapters/ch01_what_makes_language_models_large.tex | `2261902b2a4b0b614d76b1b56ab1e951a91c03a07bcb86c8fea24eb2c3f1abec` |
+| book/chapters/ch02_tokens_corpora_training_signals.tex | `9f4cd79a42aee02f5ff9aee7258a5b2808082abdb14ee721e371aece8f888239` |
+| book/chapters/ch03_transformer_mechanics.tex | `f410e86a32d74b84712df659057986a805d142772338de4f2ed04ea9e3781125` |
+| book/chapters/ch04_from_transformer_to_gpt.tex | `721308341f67ef788ca4a72d668016c5e554be2702a7f2fa8a0112e43217a24e` |
+| book/chapters/ch05_llama_class_architectures.tex | `bb09ac466c3603f28b45d11f6256493f6fea1684395ce968d42ad736bbf60706` |
+| book/chapters/ch06_optimization_pretraining.tex | `fd19d45a00d1b5e9d5ab12b973c2fbccc5e133fbc64161d50b92ad4f64a7b0cd` |
+| book/chapters/ch07_distributed_training_systems.tex | `bc0a2ec6ea94569293230cfc45b151243154e438a4d5ba221e071d1984f1fc4a` |
+| book/chapters/ch08_inference_serving.tex | `c52175abe1e1532700d346dab3383c353f668c873feed1996239430fc2f8c0ba` |
+| book/chapters/ch09_supervised_instruction_tuning.tex | `835edaaae81fc397e755e23b6e6f6cd1ce68daf28b0b78356a9a0aafde8fdb6a` |
+| book/chapters/ch10_parameter_efficient_adaptation.tex | `7ade8649a13d5e93195a0ce4bbf8c6c798e2cc5036d5b746bf0240107fa4e7f9` |
+| book/chapters/ch11_domain_language_adaptation.tex | `ee7b9c2479b241e177c041adc5bf581c8ea4f9892213917004691d1fd351e207` |
+| book/chapters/ch12_retrieval_tools_agents.tex | `d2c326470a4c51b8f0c819f8da116ef33d6b42f05f17eee2429a5ade7fac28da` |
+| book/chapters/ch13_preference_learning_alignment.tex | `95f8dd0dc5143cbd515f09a16ac2507870884cd13df164bd9e58a072b25d056e` |
+| book/chapters/ch14_reasoning_test_time_compute.tex | `cd7b3ba274c7b47b4bf57832579f105c5964ea651defb81e6a62bbc15aadd51c` |
+| book/chapters/ch15_multimodal_llms.tex | `b01a670e74ba03bd01010b56b83660c707fd4e85f709b5d5eff6c084b1afd3e8` |
+| book/chapters/ch16_evaluation_safety_governance.tex | `ba5371c9663355e0085fa5b5ebfa2ba536f8f4cdc4088ecb67693437ae4b79c5` |
+| book/chapters/ch17_research_frontiers_practice.tex | `f69e1151be86f3769c7f21a93877c36c019dfe734483eb38876067a5255934e4` |
 
 Open P0/P1 blockers: 0
 

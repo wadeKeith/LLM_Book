@@ -33,7 +33,7 @@ SPECS = (
         max_blank_pages=30,
         allow_even_blank_pages=True,
         expected_blank_pages=(
-            2, 4, 6, 16, 18, 28, 40, 42, 54, 66, 114, 130, 132, 144, 158, 172, 244, 280,
+            2, 4, 6, 16, 18, 28, 42, 114, 132, 144, 158, 170, 172, 188, 210, 226, 270, 282, 290,
         ),
         expected_low_text_pages=(17, 131),
     ),
@@ -43,7 +43,7 @@ SPECS = (
         max_blank_pages=0,
         allow_even_blank_pages=False,
         expected_blank_pages=(),
-        expected_low_text_pages=(13, 36, 129, 170),
+        expected_low_text_pages=(13, 37, 133, 174),
     ),
 )
 

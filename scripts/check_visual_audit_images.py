@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 AUDIT_DIR = Path(os.environ.get("VISUAL_AUDIT_DIR", "/tmp/llm_book_visual_audit"))
-EXPECTED_PNGS = int(os.environ.get("VISUAL_AUDIT_EXPECTED_PNGS", "608"))
+EXPECTED_PNGS = int(os.environ.get("VISUAL_AUDIT_EXPECTED_PNGS", "627"))
 AUDIT_DPI = int(os.environ.get("VISUAL_AUDIT_DPI", "130"))
 INK_THRESHOLD = int(os.environ.get("VISUAL_AUDIT_INK_THRESHOLD", "245"))
 MIN_INK_RATIO = float(os.environ.get("VISUAL_AUDIT_MIN_INK_RATIO", "0.0015"))
@@ -39,8 +39,8 @@ class PngMetrics:
 
 
 AUDIT_RANGES = (
-    AuditRange("en_pages", 1, 298, expected_blank_pages=(2, 4, 6, 16, 18, 28, 40, 42, 54, 66, 114, 130, 132, 144, 158, 172, 244, 280)),
-    AuditRange("zh_pages", 1, 310),
+    AuditRange("en_pages", 1, 308, expected_blank_pages=(2, 4, 6, 16, 18, 28, 42, 114, 132, 144, 158, 170, 172, 188, 210, 226, 270, 282, 290)),
+    AuditRange("zh_pages", 1, 319),
 )
 
 

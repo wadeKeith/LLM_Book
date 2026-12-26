@@ -136,11 +136,11 @@ Reinforcement learning with verifiable rewards uses a task-specific procedure to
 \]
 A pass tells us that the submitted result satisfied the implemented tests. Poor coverage can reward an answer that handles only the examples supplied. Reserve independent tests for evaluation. Inspect false acceptances and false rejections separately, since each changes the distribution the policy learns from.
 
-DeepSeek-R1 demonstrated that large-scale reinforcement learning on verifiable tasks elicits strong reasoning behavior, including long traces and self-checking, without starting from human demonstrations~\cite{deepseek2025r1}. Subsequent studies examine when these rewards incentivize correct reasoning rather than merely correct answers~\cite{wen2025rlvr}. The outcome depends on task design, verifier strength, exploration, and the availability of shortcuts.
+Which starting point produced the reported behavior? DeepSeek-R1-Zero applied reinforcement learning to a base model without a preliminary supervised fine-tuning stage. DeepSeek-R1 used cold-start examples before reinforcement learning and included later sampling and supervised training stages~\cite{deepseek2025r1}. A comparison with the base model therefore answers a different question for the two recipes. A verifier can also reward a correct final string reached by a shortcut~\cite{wen2025rlvr}.
 
 \subsection{Group Relative Policy Optimization}
 \index{group relative policy optimization}\index{RLVR!GRPO}
-GRPO-style objectives compare several responses sampled for one prompt rather than fitting a separate value model. Let $r_i$ be the reward of response $i$ in a group of size $G$. A commonly used normalized advantage is
+GRPO-style objectives compare responses to the same prompt. Group relative policy optimization (GRPO) uses the group to construct a baseline in place of a separate value model~\cite{shao2024deepseekmath}. In the following example let $r_i$ be response $i$'s reward and $G$ the group size. Use the population standard deviation, dividing the sum of squared deviations by $G$. A normalized advantage is
 \[
     \hat{A}_i
     =
@@ -148,6 +148,8 @@ GRPO-style objectives compare several responses sampled for one prompt rather th
          {\mathrm{std}(r_1,\ldots,r_G)+\delta}.
 \]
 Take the rewards $(1,0,0,0)$. The mean is $1/4$ and the population standard deviation is $\sqrt{3}/4$. Ignoring the small stabilizer $\delta$, the successful response has advantage $\sqrt{3}$ and each other response has advantage $-1/\sqrt{3}$. A sample standard deviation would give different magnitudes. Record the convention used by the trainer.
+
+A small implementation detail changes the answer. For this group the sum of squared deviations is $3/4$. Dividing by four gives standard deviation $\sqrt{3}/4$. Dividing by three gives $1/2$ and changes the successful sample's advantage from $\sqrt{3}$ to $1.5$. In PyTorch 2.12 use \texttt{correction=0} to reproduce this example~\cite{pytorch2026std}.
 
 If every reward is zero, the numerator is zero for every response. The same holds when every reward is one. A positive $\delta$ makes the division well defined but provides no preference among these responses. A separate KL term can still move the policy. Log the fraction of all-fail and all-pass groups separately, since they call for different changes to the training distribution.
 
@@ -181,14 +183,14 @@ The probability ratio compares the current policy with the one that generated th
     \frac{\pi_\theta(a_{i,t}|x,a_{i,<t})}
          {\pi_{\theta_{\mathrm{old}}}(a_{i,t}|x,a_{i,<t})}.
 \]
-This version averages over tokens within a response and then over responses, so each response has equal weight before the KL penalty. Pooling all tokens first would give long responses more influence. Implementations also differ in reward scaling, clipping, and how they estimate the KL term. Compare two small batches by hand, one with unequal lengths and one with tied rewards. A change in either result can alter a training curve without changing the underlying model.
+This example averages first within each response and then across responses. If the two responses have lengths 2 and 20, each gets half the weight. Pooling tokens first gives the longer one $20/22$. Here $K_\theta(x)$ denotes a divergence between distributions of complete responses at a fixed prompt, with a common stopping rule. A practical estimator using token samples must specify the policy that generated them and its treatment of length. The sequence penalty in the displayed objective is not a prescription for computing it from a single off-policy batch.
 
 These methods alter the data distribution seen during training. The model learns from its own sampled attempts rather than only from human-written solutions. While powerful for exploration, this amplifies verifier errors. If the verifier accepts a flawed shortcut, group-relative optimization reinforces that shortcut.
 
 \subsection{Reproducing a Small GRPO Run}
 Open-source implementations make this optimization easier to run, but they also highlight how many details influence comparability. A reproducible run must specify the base checkpoint, dataset split, prompt template, answer format, reward functions, temperature, maximum length, number of generations per prompt, KL settings, parameter-efficient fine-tuning, and whether rollout generation occurs within the same process.
 
-Reward functions are not neutral metrics. Math or medical reasoning runs often combine exact answer parsing, boxed-answer extraction, format checks for \texttt{think} and \texttt{answer} tags, reasoning-step heuristics, length rewards, and repetition penalties. Each component changes the target behavior. The training batch also faces a system constraint: the global batch must divide cleanly by the number of sampled generations for group-relative normalization to remain valid.
+A batch may contain eight completions from each of three prompts. The group statistics need the correct eight siblings even if the 24 rows are split across workers. Normalizing each worker's local fragment independently changes the baseline. A loader that packs whole groups of size $G$ needs a completion count divisible by $G$. A distributed implementation can instead gather the missing rewards by prompt ID.
 
 The rollout engine is part of the experiment. Some runs reserve one processor for inference while others train. This arrangement changes both performance and logic: the trainer must periodically merge weights, broadcast completions back to training ranks, mask tokens after the end of sequence, and gather rewards before calculating advantages. If these steps are ignored, reported gains may depend on stale weights, duplicate samples, or local normalization rather than the optimization objective.
 
@@ -243,7 +245,7 @@ Reasoning models released in 2024 and 2025 made compute a primary product featur
 
 Interpret these reports as engineering documentation rather than final scientific explanations. They show that performance improves through post-training and inference-time computation. They do not prove that visible chains are faithful, that reward-trained reasoning generalizes outside verifiable domains, or that benchmark gains imply robust planning in real-world scenarios.
 
-Table~\ref{tab:reasoning-method-costs} compares reasoning methods by added computation, fit, and risk.
+Table~\ref{tab:reasoning-method-costs} pairs each source of additional computation with a comparison that helps account for the gain.
 
 \begin{table}[htbp]
 \caption{Account separately for work spent on training and on returning one answer.}\label{tab:reasoning-method-costs}
@@ -294,7 +296,9 @@ Distinguish coverage from the accuracy of a particular selection procedure. A se
 \begin{equation}
   \left\{(C_k, A_k): k\in\mathcal{K}\right\},
 \end{equation}
-where $C_k$ is the stated cost and $A_k$ the success rate of the answer actually returned. Use a second curve for coverage. Estimate success separately by question before averaging over a test set. If half the questions are always solved and half never solved, coverage remains one half for any positive $k$. Substituting the average $p=0.5$ into the independent-draw formula would incorrectly predict improvement.
+where $C_k$ is the stated cost and $A_k$ measures the answer returned. Plot coverage separately. Consider two equally frequent questions with single-draw success probabilities $0.9$ and $0.1$. For two independent draws on each question, the coverages are $0.99$ and $0.19$, averaging $0.59$. Plugging the mean probability $0.5$ into the same formula gives $0.75$. The error came from averaging before applying a nonlinear function.
+
+Return to the unmodified manual model and restrict each draw to the numbers 20 and 30. On R2, 30 has probability $3/4$. Three independent draws contain at least one 30 with probability $1-{(1/4)}^3=63/64$. To win a majority, 30 must appear twice or three times, giving $3{(3/4)}^2(1/4)+{(3/4)}^3=54/64$. In nine of every 64 trials on average, the right answer appears but loses the vote.
 
 \subsection{Trace Faithfulness}
 Visible reasoning traces are tempting. They allow graders to inspect steps, train process reward models, and debug failures. However, a trace can be optimized for the grader. If the final answer comes from internal activations and the visible trace is generated for presentation, natural-language evaluation may overstate reliability. Hiding traces makes debugging harder. Many products expose concise rationales or cited calculations rather than raw chain-of-thought.
@@ -363,6 +367,6 @@ For software engineering, the verifier includes tests and static analysis. For m
     \item Build a sample-and-rank loop using a unit-test verifier for simple programming problems. Compare the performance of best-of-$K$ selection based on test passing to a simple majority vote of outputs.
     \item Define a tree-of-thought configuration for a small puzzle: specify the thought unit, generator prompt, state evaluation method, search policy, breadth and depth limits, and the maximum token budget for the full process.
     \item Identify five problems where longer reasoning improves accuracy and five where it decreases performance. Explain these results by discussing whether the model had access to an external or internal corrective signal.
-    \item\label{ex:guided-14} Compute the normalized advantages of rewards $(1,2,2,3)$ using the population standard deviation. Repeat with four equal rewards and a positive stabilizer. Which part of the objective can still supply a gradient?~\hyperref[sol:guided-14]{\textcolor{Sea}{\textit{Solution}}}.
+    \item\label{ex:guided-14} Compute the advantages for rewards $(1,2,2,3)$ using the population standard deviation and $\delta=0$. Repeat with four equal rewards and $\delta>0$. Which term of the stated objective can still supply a gradient?~\hyperref[sol:guided-14]{\textcolor{Sea}{\textit{Solution}}}.
     \item Design an evaluation card for a reasoning model that reports accuracy, total token budget, verifier type, the policy for handling traces, and the methods used to prevent test set contamination.
 \end{enumerate}

@@ -101,9 +101,16 @@ The small projection in Figure~\ref{fig:lora-factors} is a counterexample to the
 \caption{A six-by-four update written as two factors, with unit scaling. Each square represents one scalar parameter. The base projection is omitted from both counts.}\label{fig:lora-factors}
 \end{figure}
 
-A common initialization draws $A$ at random and sets $B$ to zero. The product vanishes, so the forward pass initially agrees with the base projection. There is a less obvious consequence for the first backward pass. Write $s=\alpha/r$ and let $g$ be the upstream gradient for one output column vector. Then the data gradients are $s g{(Ax)}^\top$ for $B$ and $s B^\top g x^\top$ for $A$. At initialization the second is zero. The first can be nonzero. Initializing both factors to zero would block both data gradients.
+For one input column $x\in\mathbb{R}^{d_{\mathrm{in}}}$ let $y=W_0x+sB(Ax)$, with $s=\alpha/r$. Write $g=\partial\ell/\partial y\in\mathbb{R}^{d_{\mathrm{out}}}$. The chain rule gives two outer products,
+\[
+   \frac{\partial\ell}{\partial B}=s\,g{(Ax)}^\top,\qquad
+   \frac{\partial\ell}{\partial A}=s\,(B^\top g)x^\top .
+\]
+Draw $A$ at random and set $B=0$. The first forward pass agrees with the base projection. On the first backward pass the data gradient of $A$ vanishes, while that of $B$ can be nonzero. Setting both factors to zero would silence both gradients. Test these three statements before training.
 
 To reproduce this behavior, specify the target layers, rank, scaling and initialization in the adapter configuration. A \texttt{LoraConfig} can also select parameters outside the low-rank path for training or saving~\cite{huggingface2026peftlora}. Inspect the trainable parameter names and compare a forward pass before and after attaching the adapter. An initialization based on a decomposition of the base matrix may distribute weights differently between the two paths.
+
+The update in Chapter 6 also has a low-rank interpretation. Use the column ${(a_t,1)}^\top$ as input to the two rows for 30 and 20, in that order. Raising $w$ by $0.1$ adds the outer product ${(0.1,-0.1)}^\top (1,0)$ to the readout. The bias is unchanged. At $a_t=1$, the two logits move in opposite directions by $0.1$, so their difference grows by $0.2$. A single change to a matrix can affect several output probabilities.
 
 A truncated singular value decomposition finds a best rank-constrained approximation to a known matrix under a particular norm. LoRA learns its factors directly from the task loss without first computing a full update. A rapidly decaying singular spectrum of the base weights alone therefore tells us little about the rank needed for a new task.
 
@@ -156,7 +163,7 @@ Include block scales in the quantized storage term. Both estimates omit temporar
 
 Quantization introduces tradeoffs. A 4-bit representation imposes error and potentially slows throughput if hardware kernels are not optimized. While QLoRA utilizes techniques like NormalFloat 4-bit and paged optimizers to improve usability, these do not guarantee performance equivalence with full precision fine-tuning. Evaluations must prioritize task quality and regression behavior over simple GPU fit.
 
-Separate storage precision from arithmetic precision. A kernel can read a block of four-bit codes and a scale, reconstruct higher-precision values for multiplication and accumulate products at another precision. Double quantization compresses the scale metadata. A paged optimizer addresses memory pressure from optimizer state. These mechanisms save different allocations and have different costs. Report the block size, compute format, optimizer, checkpointing policy and context length alongside the four-bit label.
+A four-bit code describes storage. A kernel can reconstruct a higher-precision weight for multiplication and accumulate the result at yet another precision. Double quantization compresses metadata such as block scales. A paged optimizer lets optimizer state move between host and device memory under pressure, for example when activations peak~\cite{dettmers2023qlora}. Paging can incur transfer delays. It does not compress the activations themselves.
 
 The NormalFloat codebook allocates levels for a reference distribution. Actual weights are quantized in finite blocks, often after normalization by a block maximum. Changing block size therefore changes both metadata cost and the distribution presented to the quantizer~\cite{yoshida2023nf4}. Compare error by layer as well as task quality. One matrix with a few large entries may behave differently from a matrix with a similar overall variance.
 
@@ -211,9 +218,25 @@ Use $r=8$ for a single layer in Table~\ref{tab:adapter-target-counts}. An input 
 \index{adapter serving}\index{adapter!serving}\index{adapter merging}\index{adapter!merging}\index{multi-tenant serving}
 \label{sec:peft-systems-deployment}
 
-Keeping many adapters behind one base model changes the scheduling problem. A batch can contain requests for several tasks, with one shared dense multiplication and task-specific low-rank paths. Grouping requests by adapter reduces switching work but can leave uncommon tasks waiting. Compare latency by task frequency as well as aggregate throughput.
+Eight readers each request one token from the same base model. Should their adapters be merged in advance? Compare a single square projection of width 4,096. With BF16 weights it occupies 32 MiB. A rank-eight pair of factors has $2\times4096\times8=65{,}536$ entries and occupies 0.125 MiB.
 
-When an inference server loads task adapters dynamically, the request scheduler must batch incoming queries that specify distinct adapter identifiers. Mini-batches spanning multiple active adapters often suffer reduced hardware utilization because each request requires separate low-rank matrix multiplications or isolated weight reads rather than one uniform dense matrix multiply. Premerging an adapter directly into the base weights restores standard dense-inference throughput, yet this static approach eliminates rapid adapter swapping and forces the cluster to hold multiple full-sized model copies in accelerator memory. Furthermore, when the serving stack relies on a quantized base model, merging low-rank floating-point weights either triggers full weight dequantization or requires custom kernels that merge updates directly into quantized blocks.
+In Table~\ref{tab:adapter-traffic} each distinct matrix is read once for the batch. Eight different merged copies require eight dense reads. With a shared base and eight separate branches, reading the factors adds just 1 MiB. But each branch also adds 65,536 multiply-accumulates, and small irregular kernels may run poorly. Measure the mix of adapter IDs before predicting a latency gain.
+
+\begin{table}[htbp]
+\caption{Weight reads for eight requests in an idealized batch. The last column counts extra multiply-accumulates beyond the dense projection.}\label{tab:adapter-traffic}
+\TableSetup{6}
+\begin{tabular}{@{}L{.43}R{.15}R{.16}R{.26}@{}}
+\toprule
+\TableHead{Adapter layout} & \TableHead{Dense} & \TableHead{MiB} & \TableHead{Extra MACs} \\
+\midrule
+\RowKey{One merged copy} & 1 & 32 & 0 \\
+\addlinespace[2pt]
+\RowKey{Eight merged copies} & 8 & 256 & 0 \\
+\addlinespace[2pt]
+\RowKey{Eight separate branches} & 1 & 33 & 524,288 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 A useful stress test alternates two adapters while keeping the prompt fixed. Run A alone, B alone, and then A, B, A in one process. Compare each set of logits to its isolated reference. During the switch, rebuild or validate any prefix cache that depends on modified projections. The same token IDs do not imply identical keys when the weights have changed.
 
@@ -284,10 +307,10 @@ Table~\ref{tab:lora-rank-accounting} gives a check on the factor count. With $d=
 \item\label{ex:guided-10} A square projection has width 4,096. Calculate the number of trainable entries at ranks four, eight, sixteen and sixty-four. Which rank uses one part in 128 of the dense parameter count?~\hyperref[sol:guided-10]{\textcolor{Sea}{\textit{Solution}}}.
 \item Implement Equation~\ref{eq:lora-update} for a linear layer in Python. Initialize the adapter such that the product remains zero, and verify that the initial output matches the frozen base layer numerically.
 \item Perform fine-tuning on a small model twice: once targeting only query/value projections and once targeting all attention projections. Compare the trainable parameter count, validation loss, and task metrics to analyze the utility of broader targets.
-\item Create a detailed memory budget for training a 7B-parameter model. Categorize memory costs into frozen base weights, LoRA adapters, optimizer states, gradient buffers, and activation logs to identify the primary constraints for your hardware.
+\item A frozen base stores exactly seven billion four-bit codes, with a 32-bit scale per 64 codes. Adapt two square projections of width 4,096 in each of 32 layers at rank 16. Count BF16 factors and gradients and two FP32 Adam moments per factor entry, without master copies. Add an observed 5 GiB of activations. What is the subtotal, and which allocations could make peak memory larger?
 \item Develop a reproducibility checklist for QLoRA. Include requirements for storage dtype, compute precision, block sizes, double-quantization configuration, target modules, gradient checkpointing, paged optimizer settings, maximum sequence length, peak memory usage, and all data-filtering criteria used for the final training set.
 \item Propose an evaluation protocol for merging two distinct LoRA adapters. Include steps for measuring domain-specific performance, general regression tasks, potential safety issues, and a contamination audit to detect benchmark data in the training sets of either adapter.
 \item Select one domain task where prompt tuning is preferable and one where LoRA is superior. Use specific deployment constraints such as context-length limits, latency requirements, or storage capacities to justify the suitability of each method for your chosen scenarios.
 \item When two adapters perform well individually but fail when combined, design three diagnostic experiments. Propose tests to isolate rank interference, data source conflicts, or mismatches in the underlying prompt templates used to train the two adapters.
-\item Draft a comprehensive LoRA configuration for a QLoRA project. Specify the initialization, scaling variants, LoftQ path, target module strategy, indices for embedding training, mergeability preferences, quantization settings, and any runtime-only modifications required for successful deployment in a multi-tenant production environment.
+\item In the eight-request example, four requests use one adapter and the other four use a second. Under the same read-once assumption, compare two premerged copies with two unmerged branches. Which bytes depend on the number of distinct adapters, and which operations depend on the number of requests?
 \end{enumerate}

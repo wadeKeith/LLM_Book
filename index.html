@@ -19,11 +19,12 @@
     <meta name="DC.identifier" content="https://github.com/wadeKeith/LLM_Book">
     <meta property="og:type" content="book">
     <meta property="og:title" content="Large Language and Generative Foundation Models">
-    <meta property="og:description" content="17 chapters, 78 figures and a bilingual visual atlas. 大语言模型与生成式基础模型 · 含中英图表对照手册。">
+    <meta property="og:description" content="17 chapters, 84 figures and a bilingual visual atlas. 大语言模型与生成式基础模型 · 含中英图表对照手册。">
     <meta property="og:image" content="https://raw.githubusercontent.com/wadeKeith/LLM_Book/refs/heads/main/assets/cover-en.png">
     <meta property="og:image:alt" content="English cover of Large Language and Generative Foundation Models by Cheng Yin">
     <meta property="og:url" content="https://yincheng429.cn/LLM_Book/">
-    <link rel="stylesheet" href="assets/site.css?v=20261226">
+    <link rel="stylesheet" href="assets/site.css?v=20261226b">
+    <script src="assets/manual.js?v=20261226" defer></script>
   </head>
   <body>
     <a class="skip" href="#editions">Skip to downloads</a>
@@ -43,6 +44,7 @@
       <nav aria-label="Main">
         <a href="#editions">Editions <span lang="zh-Hans">下载</span></a>
         <a href="#figures">Figures <span lang="zh-Hans">选读</span></a>
+        <a href="https://github.com/wadeKeith/LLM_Book/blob/main/examples/manual.py" id="lab-nav">Lab <span lang="zh-Hans">实验</span></a>
         <a href="#citation">Cite <span lang="zh-Hans">引用</span></a>
         <a href="https://github.com/wadeKeith/LLM_Book">GitHub ↗</a>
       </nav>
@@ -57,13 +59,13 @@
           <div class="downloads" id="editions">
             <h2 class="sr">Download the books and visual atlas</h2>
             <a href="https://yincheng429.cn/LLM_Book/book/book.pdf" download>
-              <strong>English edition</strong><span>298 pages</span><small>PDF</small><svg aria-hidden="true"><use href="#download"/></svg>
+              <strong>English edition</strong><span>308 pages</span><small>PDF</small><svg aria-hidden="true"><use href="#download"/></svg>
             </a>
             <a href="https://yincheng429.cn/LLM_Book/book/book_zh.pdf" lang="zh-Hans" download>
-              <strong>中文版</strong><span>310 页</span><small>PDF</small><svg aria-hidden="true"><use href="#download"/></svg>
+              <strong>中文版</strong><span>319 页</span><small>PDF</small><svg aria-hidden="true"><use href="#download"/></svg>
             </a>
             <a href="https://yincheng429.cn/LLM_Book/book/atlas.pdf" download>
-              <strong>Visual atlas <span lang="zh-Hans">图表对照手册</span></strong><span>143 pages</span><small>PDF</small><svg aria-hidden="true"><use href="#download"/></svg>
+              <strong>Visual atlas <span lang="zh-Hans">图表对照手册</span></strong><span>153 pages</span><small>PDF</small><svg aria-hidden="true"><use href="#download"/></svg>
             </a>
           </div>
           <p class="mirror">Download via GitHub <a href="https://github.com/wadeKeith/LLM_Book/raw/refs/heads/main/book/book.pdf">English</a>
@@ -77,13 +79,13 @@
           <input class="sr" type="radio" name="cover" id="atlas"><label for="atlas">Atlas</label>
           <div class="stage">
             <a class="book en" href="https://yincheng429.cn/LLM_Book/book/book.pdf">
-              <img src="assets/cover-en.png?v=20261226" alt="Read the English edition, 298 pages" width="1224" height="1584" fetchpriority="high">
+              <img src="assets/cover-en.png?v=20261226b" alt="Read the English edition, 308 pages" width="1224" height="1584" fetchpriority="high">
             </a>
             <a class="book zh" lang="zh-Hans" href="https://yincheng429.cn/LLM_Book/book/book_zh.pdf">
-              <img src="assets/cover-zh.png?v=20261226" alt="在线阅读《大语言模型与生成式基础模型》中文版，共 310 页" width="1224" height="1584">
+              <img src="assets/cover-zh.png?v=20261226b" alt="在线阅读《大语言模型与生成式基础模型》中文版，共 319 页" width="1224" height="1584">
             </a>
             <a class="book atlas" href="https://yincheng429.cn/LLM_Book/book/atlas.pdf">
-              <img src="assets/cover-atlas.png?v=20261226" alt="Open the bilingual visual atlas, 143 pages" width="1224" height="1584">
+              <img src="assets/cover-atlas.png?v=20261226b" alt="Open the bilingual visual atlas, 153 pages" width="1224" height="1584">
             </a>
           </div>
         </div>
@@ -93,8 +95,8 @@
         <div class="wrap">
           <p class="kicker">Inside the book <span lang="zh-Hans">从图读起</span></p>
           <h2 id="inside">Four questions in pictures</h2>
-          <p class="summary">Both editions include 17 chapters and 78 figures. The atlas pairs the illustrations and 46 tables in both languages, with 17 additional practice cases from the Chinese edition.</p>
-          <p class="summary" lang="zh-Hans">全书 17 章，两版各有 78 幅图。英文版有 46 张表，中文版另有 17 个实践案例及配表，共 63 张表。</p>
+          <p class="summary">Both editions include 17 chapters and 84 figures. The atlas pairs the illustrations and 50 tables in both languages, with 17 additional practice cases from the Chinese edition.</p>
+          <p class="summary" lang="zh-Hans">全书 17 章，两版各有 84 幅图。英文版有 50 张表，中文版另有 17 个实践案例及配表，共 67 张表。</p>
           <div class="plates" role="group" aria-label="Select a worked example">
             <input class="sr" type="radio" id="mask" name="example"><label for="mask"><b>03</b> Attention <span lang="zh-Hans">注意力</span></label>
             <input class="sr" type="radio" id="serve" name="example"><label for="serve"><b>08</b> Serving <span lang="zh-Hans">推理服务</span></label>
@@ -108,7 +110,7 @@
                 <h3>Can a zero weight still leak information?</h3>
                 <p>Hide the third key before softmax and the denominator is 3. Set its weight to zero afterward and the denominator stays at 7. The same two visible values now give 9/7 instead of 3.</p>
                 <p lang="zh-Hans">第三个权重已经是零，为什么输出还是错的？如果先归一化，第三个位置仍会影响分母。试着只改它的分数。</p>
-                <a href="https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=21">Atlas p. 21 ↗</a>
+                <a href="https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=22">Atlas p. 22 ↗</a>
               </div>
               <figure>
                 <img class="english" src="assets/attention-en.png" alt="Masking the third key before softmax gives weights 1/3 and 2/3. Masking afterward changes the denominator to seven." width="1230" height="543">
@@ -121,7 +123,7 @@
                 <h3>Can a user wait less for the same work?</h3>
                 <p>A needs 2 ms of decoding. B needs 12 ms of prefill. Split B after 4 ms and A gets its next token at 6 ms, down from 14 ms, assuming no switching overhead.</p>
                 <p lang="zh-Hans">三种调度下，设备都要工作 14 毫秒。若把 B 的预填充切开，让 A 插入一步解码，A 能提前 8 毫秒拿到下一个词元。</p>
-                <a href="https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=59">Atlas p. 59 ↗</a>
+                <a href="https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=63">Atlas p. 63 ↗</a>
               </div>
               <figure>
                 <img class="english" src="assets/serving-en.png" alt="Three schedules finish the decode request at 14, 6 and 2 milliseconds. Each schedule ends at 14 milliseconds." width="1230" height="522">
@@ -134,7 +136,7 @@
                 <h3>Which cover hides the cube?</h3>
                 <p>Hide the first frame of each sequence. The two final views are identical, yet the correct actions differ. On a balanced pair, a policy with only that view and no other clues can do no better than chance.</p>
                 <p lang="zh-Hans">遮住左边一列，机器人看到的末帧完全相同，正确动作却相反。让它再看一眼罩子落下之前的画面，答案就明确了。</p>
-                <a href="https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=121">Atlas p. 121 ↗</a>
+                <a href="https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=128">Atlas p. 128 ↗</a>
               </div>
               <figure>
                 <img class="english" src="assets/memory-en.png" alt="A cube starts on the left in one history and on the right in the other. Opaque covers then hide both positions." width="1230" height="618">
@@ -143,11 +145,11 @@
             </article>
             <article class="example cal">
               <div>
-                <p class="folio">Figure 16.3</p>
+                <p class="folio">Figure 16.4</p>
                 <h3>Do matching averages imply calibration?</h3>
                 <p>Average confidence and accuracy both equal 50%. But in each group of ten trials, the number of successes differs from the prediction by one. Opposite errors cancel in the overall mean.</p>
                 <p lang="zh-Hans">平均置信度与正确率同为 50%，每组却都差了 10 个百分点。按组取误差的绝对值再加权，就能看见总体均值掩盖的差距。</p>
-                <a href="https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=130">Atlas p. 130 ↗</a>
+                <a href="https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=139">Atlas p. 139 ↗</a>
               </div>
               <figure>
                 <img class="english" src="assets/calibration-en.png" alt="Success counts of 1, 5, 5 and 9 out of 10 differ from expected counts of 2, 4, 6 and 8." width="1230" height="603">
@@ -158,9 +160,44 @@
           <aside class="papers" aria-label="Reading for the embodied models section">
             <h3>Chapter 15 <span lang="zh-Hans">具身推理与记忆</span></h3>
             <p><a href="https://proceedings.colm.cc/paper_files/paper/2026/hash/9154c470923943f6268a7a9f961f8d66-Abstract-Conference.html">DeepThinkVLA</a> connects causal reasoning to parallel action prediction.
-              <a href="https://arxiv.org/abs/2609.05533v2">SimpleMemVLA</a> examines how a policy uses earlier video frames. The <a href="https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=120">five plates on pp. 120–124</a> separate the mechanisms, reported results and proposed tests.</p>
+              <a href="https://arxiv.org/abs/2609.05533v2">SimpleMemVLA</a> examines how a policy uses earlier video frames. The <a href="https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=127">six plates on pp. 127–132</a> separate the mechanisms, reported results and proposed tests.</p>
           </aside>
         </div>
+      </section>
+
+      <section class="wrap lab" id="manual" aria-labelledby="lab-title" hidden>
+        <p class="kicker">Try the experiment <span lang="zh-Hans">动手实验</span></p>
+        <h2 id="lab-title">Which number wins?</h2>
+        <p class="summary">The R2 manual says 30. A verified correction sets the limit at 20. Add a page number, then swap the numbers. Can the decoder still pick the right one?</p>
+        <p class="summary" lang="zh-Hans">R2 手册写着 30 页，新公告将上限更正为 20 页。加入无关页码 30，再交换数字的位置。正确答案始终是 20。</p>
+        <div class="bench">
+          <form id="controls">
+            <label for="tokens">Numbers before “limit” <span lang="zh-Hans">数字顺序</span></label>
+            <select id="tokens">
+              <option value="20">20 · Bulletin only / 仅公告</option>
+              <option value="20,30">20 → 30 · Bulletin first / 公告在先</option>
+              <option value="30,20">30 → 20 · Page first / 页码在先</option>
+            </select>
+            <label for="mass">Number mass γ <span lang="zh-Hans">数字权重</span> <output id="mass-label" for="mass">5</output></label>
+            <input id="mass" type="range" min="1" max="6" step="1" value="5">
+            <label for="angle">Rotation per step <span lang="zh-Hans">每步旋转</span> <output id="angle-label" for="angle">0°</output></label>
+            <input id="angle" type="range" min="0" max="90" step="15" value="0">
+            <button type="reset">Reset / 重置</button>
+          </form>
+          <div class="reading">
+            <code id="prefix"></code>
+            <div class="result" aria-live="polite" aria-atomic="true">
+              <div>Prediction <span lang="zh-Hans">预测</span> <strong id="pick"></strong></div>
+              <div>Head A <span lang="zh-Hans">输出</span> <strong id="head"></strong></div>
+            </div>
+            <div class="probability" aria-hidden="true"><div id="share"></div></div>
+            <div class="legend"><span id="p20"></span><span id="p30"></span></div>
+            <p>Probabilities among the two numbers only. <span lang="zh-Hans">仅在 20 和 30 之间归一化。</span></p>
+          </div>
+        </div>
+        <p class="lab-links">Follow the calculation <a href="https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=98">Chapter 12</a>
+          <a href="https://yincheng429.cn/LLM_Book/book/atlas.pdf#page=151">Chapter 17</a>
+          <a href="https://github.com/wadeKeith/LLM_Book/blob/main/examples/manual.py">Python source ↗</a></p>
       </section>
 
       <section id="citation" class="wrap endnotes" aria-labelledby="cite-title">

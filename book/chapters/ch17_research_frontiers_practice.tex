@@ -55,7 +55,9 @@ Post-training methods have shifted as well, moving from pure preference imitatio
 
 Writing core components from scratch prevents blind copying of published recipes. Implementing byte-pair encoding firsthand reveals how subword segmentation inflates token counts---known as token fertility---and degrades throughput on non-Latin scripts. Writing a simplified attention kernel clarifies how tensor strides and SRAM tiling govern memory bandwidth. Profiling a single backward pass demonstrates why global batch size, activation checkpointing, optimizer state sharding, and communication overlap must be tuned together.
 
-A disciplined first reproduction project follows a clear sequence. Train a tokenizer and measure compression ratios across English prose, source code, symbolic math, and non-Latin scripts. Assemble a small decoder-only Transformer, verifying tensor shapes, causal masks, residual scaling, and weight initialization. Fit the model on a small multi-domain corpus while logging cross-entropy loss per source. Implement decoding loops to test how temperature, top-$p$ nucleus filtering, repetition penalties, and stop sequences reshape output distributions. Next, instrument full resource accounting by logging parameter counts, activation bytes, optimizer states, FLOPs, arithmetic intensity (FLOPs per byte transferred), tokens per second, and wall-clock time. Introduce systems optimizations one by one, testing fused attention, mixed precision, gradient checkpointing, data parallelism, and tensor parallelism in isolation.
+Start with one snapshot of the weights, one batch and a saved vector of targets. Run the reference and the proposed implementation on those same inputs. Compare the valid logits, the scalar loss and one parameter gradient. Fix random draws or disable dropout for this check. In low precision, set a numerical tolerance using a higher-precision run. Exact equality between two long training curves would be a poor first test.
+
+Now replay an ordered series of batches. If the first discrepancy appears after a restart, compare sample IDs before comparing kernels. If loss agrees but gradients diverge, inspect the reduction and scaling. Once that comparison passes, measure throughput with warmup and repeated runs. This sequence gives each measurement a specific job.
 
 Grounded in these measurements, technical reports lose their mystique and become testable hypotheses. Expanding the vocabulary translates directly into lower token fertility traded against larger embedding memory. Adopting an MoE backbone shifts pressure onto active parameter counts, router entropy, expert load balancing, all-to-all network traffic, and batch-size sensitivity during serving. Extending context length becomes a concrete trade-off among positional extrapolation, key-value (KV) cache capacity, retrieval recall, and time-to-first-token. Similarly, reported reasoning jumps dissolve into measurable choices around reward verification, exploration diversity, inference token budgets, and candidate selection bias.
 
@@ -175,9 +177,29 @@ Suppose each request may cost at most three units. In Figure~\ref{fig:budget-fro
 
 A useful final report fits on one page. State the claim and the tested conditions. Show the smallest example on which the implementation agrees with a reference. Give the comparison with uncertainty and cost. End with one failure or an explicit limit on what was tested. Attach the run card so another reader can repeat the comparison.
 
-To build such a report from scratch, start with a short corpus and a decoder small enough to inspect one row of attention. Train it to overfit one batch, then introduce a held-out split. Add one cache and verify identical positions. Add an adapter and verify the zero-update limit. Only then attach a retriever. Change the date of a supporting passage while holding the question fixed. At each step keep the test you needed at the preceding one.
+\subsection{A Claim You Can Try to Break}
+\label{sec:manual-report}
 
-The printer manual at the start of this book once said twenty pages. Now it says thirty. A final answer of thirty is useful. A system that can identify the revision, quote the relevant sentence, show what happens when the sentence changes and disclose the cost of the check is also open to investigation. That is the standard to carry into the next paper. Find the smallest change that would make its explanation fail, and run that comparison.
+Here is a complete small reproduction. Run \texttt{python3 examples/manual.py} from the repository root using Python 3.10 or later. The program needs no packages, network or downloaded weights. Its attention rules are set by hand. It tests the arithmetic of the proposed explanation. It cannot estimate how often a trained assistant will behave this way.
+
+First, pause after the four inputs ending in \texttt{limit}. Predict the two answers to the probability question before looking at the output. The full vocabulary gives $1/4$ to 30. Allowing only the numbers gives $3/4$. If these agree in a reproduction, inspect the normalization set before looking for an error in the attention scores.
+
+Next, present the four revision and bulletin combinations from Chapter 16. The claim is deliberately narrow. With one authoritative number and the two specified revisions, giving that number mass five recovers the bulletin on four out of four cases. The program prints the predictions for masses one and five and checks for a tie at mass three on conflicting prompts.
+
+Finally, test a stronger claim. Does the same rule identify which number is authoritative? Keep R2 and the corrected limit 20. Add the unrelated page number 30. The prediction returns to 30. Swap the two numbers and the output is unchanged because this model has no position or field signal that distinguishes them. A reader can now suggest a repair and specify a test for it.
+
+Does adding position information fix the problem? Apply the rotation from Chapter 5 to both keys and queries. An unrotated mass $m$ at distance $d$ now contributes $\exp(\ln(m)\cos(d\theta))$. For the order 20 then 30, the distances from \texttt{limit} are three for R2, two for 20 and one for 30. Swapping the numbers exchanges their distances while preserving the total mass.
+
+Figure~\ref{fig:manual-order} makes two predictions you can check by changing the angle. At 15 degrees per step the scores differ but both favor 30. At 30 degrees, the two orders favor different numbers. In both cases the verified limit is still 20. The new signal has made order matter without telling the model which field to trust.
+
+\begin{figure}[htbp]
+\centering
+\FigOrderEffect{}
+\Description{At zero rotation, both token orders give 0.375. At fifteen degrees both scores are positive. At thirty degrees the reversed order changes sign. At ninety degrees both scores are positive again.}
+\caption{Order sensitivity in the manual decoder. Positive outputs favor 30, negative outputs favor 20. The vertical guides mark the two angles discussed in the text.}\label{fig:manual-order}
+\end{figure}
+
+At the start of the book the technician needed a number. The first test of the assistant was whether it could say thirty. A better test gives it a reason to say twenty again, then checks that a page number cannot change its mind. Carry both tests to the next model.
 
 \section{Key Terms}
 \label{sec:frontier-key-terms}
@@ -197,7 +219,7 @@ The printer manual at the start of this book once said twenty pages. Now it says
 \label{sec:frontier-exercises}
 
 \begin{enumerate}
-\item\label{ex:guided-17} Select one core subsystem from earlier chapters and write a minimal reproduction spec inspired by Stanford's CS336, detailing unit tests for tensor invariants, exact resource accounting formulas, and two diagnostic experiments exposing failure modes.~\hyperref[sol:guided-17]{\textcolor{Sea}{\textit{Solution}}}.
+\item\label{ex:guided-17} Reproduce the cache test for the four-token prefix of the manual. Count the dense BF16 bytes for one layer storing one shared KV head of width two. Specify two faults that preserve tensor shape, the first coordinate that would change and a comparison that distinguishes them.~\hyperref[sol:guided-17]{\textcolor{Sea}{\textit{Solution}}}.
 \item Construct a quantitative comparison table contrasting a dense decoder and a sparse MoE model across total parameters, active parameters, router overhead, KV-cache footprint, and batch-1 versus batched latency, explaining which metric misleads most in isolation.
 \item Specify an adaptive test-time compute controller for competition math that routes queries among direct answering, extended chains of thought, parallel sampling, Python execution, and abstention, defining exact routing signals and token caps.
 \item Design a unified evaluation and release schema for an enterprise RAG service that logs corpus licenses, role-based access rules, prompt-injection pass rates, citation precision, and automated rollback thresholds tied to production monitors.

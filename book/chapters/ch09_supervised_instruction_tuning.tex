@@ -11,20 +11,17 @@
 
 Consider two possible targets after a user asks a question. Predicting the assistant's reply is useful. Predicting the user's next question might also be an interesting modeling problem, but it is a different task. Supervised fine-tuning (SFT) lets us decide which of these predictions receive credit. The causal factorization from Chapter~\ref{ch:what-makes-language-models-large} stays the same.
 
-Consider an instruction example comprising a context $c$ and a target assistant response $a$. The context can contain a system message, one or more user turns, prior assistant turns, retrieved passages, tool observations, or task-specific fields. A chat template $\tau$ serializes this structured record into a single token sequence
+A chat template $\tau$ turns context $c$ and an assistant response $a$ into a sequence $x_{1:T+1}=\tau(c,a)$. The context may contain user turns, earlier responses, retrieved passages and tool results. First mark each serialized token with a bit $r_j$ indicating whether it should be scored as a target. The first token has no predecessor in this row, so $r_1=0$.
+
+Now shift both the IDs and those bits. Column $t$ predicts $x_{t+1}$, so its weight is $m_t=r_{t+1}$. With $M=\sum_{t=1}^T m_t>0$ the loss is
 \begin{equation}
-  z_{1:T} = \tau(c, a),
-\end{equation}
-in which some positions supply context and others are also prediction targets. With a binary mask on target positions, the assistant-only objective is
-\begin{equation}
-  \begin{gathered}
-  M_{\mathrm{mask}} = m_1+\cdots+m_T,\\
-  g_t = m_t\log p_{\theta}(z_t \mid z_{<t}),\\
-  \mathcal{L}_{\mathrm{SFT}}(\theta)=-(g_1+\cdots+g_T)/M_{\mathrm{mask}}.
-  \end{gathered}
+  \mathcal{L}_{\mathrm{SFT}}(\theta)
+  =-\frac{1}{M}\sum_{t=1}^{T}m_t\log p_\theta(x_{t+1}\mid x_{1:t}).
   \label{eq:sft-masked-loss}
 \end{equation}
-Here $m_t=1$ selects token $z_t$ for supervision and $m_t=0$ excludes it from the sum. The denominator must be positive. An excluded prompt token can still affect the answer through attention and thus receive gradient through the computation of later states. Many loss functions support an ignore index, often \texttt{-100}. This value belongs in the labels and must never be passed to an embedding lookup as a token ID.
+For the manual, select \texttt{30 pages EOS}. The seven target bits are $(0,0,0,0,1,1,1)$, and the six prediction weights are $(0,0,0,1,1,1)$. Averaging the last three entries of Table~\ref{tab:manual-gradient} gives a gradient of about $-0.2176$. Scoring only the number would give $-0.8333$. Changing the mask has changed what the optimizer learns.
+
+A zero target bit removes one loss term. Earlier representations can still receive gradients through attention to the prompt. If an implementation uses an ignored label such as \texttt{-100}, put it in the label array only. Keep the original IDs in the input. Check whether the model shifts labels internally before shifting them in the loader.
 
 Instruction tuning gained prominence because large base models encode extensive latent capabilities, yet they fail to infer the desired user-facing protocol reliably from a raw prompt alone. Research in the FLAN paradigm demonstrated that fine-tuning on tasks phrased as natural-language instructions improves zero-shot generalization to unseen task categories~\cite{wei2021finetuned}. Similarly, InstructGPT applied supervised demonstrations as an initial training stage prior to reward modeling and reinforcement learning from human feedback, showing that SFT provides a necessary foundation even though it does not constitute a complete alignment solution~\cite{ouyang2022training}. Contemporary open-weight model reports position SFT as one module within a broader post-training pipeline that integrates preference optimization, dedicated safety datasets, adversarial red-teaming, and pre-deployment evaluation~\cite{touvron2023llama2,dubey2024llama3}.
 
@@ -122,7 +119,7 @@ First, token-level loss masks must align precisely with structural message bound
 
 Check the final target as carefully as the first. If the end-of-turn marker is always masked, the loss gives no direct reward for generating it. When the model reaches a length limit, inspect the end-marker probability and the serving stop rule separately. A correct prediction can still be missed by a server that listens for a different token.
 
-Sequence packing improves throughput but risks training on invalid context. Packing merges multiple conversations into one sequence. The attention mechanism must prevent information leakage between independent examples. Without proper masking or boundary tokens, the model may incorrectly associate context from one example with the target of another.
+For two independent conversations packed into one row, give each token a conversation ID. Allow a query at $i$ to read a nonpadding key at $j$ only if $j\leq i$ and the IDs agree. Also clear the loss weight on each transition into a different conversation. As a test, replace the first conversation by an equally long one. The logits for the second should stay fixed.
 
 A collator that looks for a text delimiter can match an occurrence inside the user's quoted text. It can also miss a delimiter whose encoding depends on neighboring whitespace. Prefer role information from the template when it is available. Test a message that quotes a role marker and a message that ends without a newline.
 
@@ -221,11 +218,11 @@ Supervision is especially useful when the desired interface is easy to demonstra
 \label{sec:sft-exercises}
 
 \begin{enumerate}
-\item\label{ex:guided-09} For a two-turn dialogue including a system message, two user turns, and two assistant turns, generate a serialized template and provide the $m_t=0$ and $m_t=1$ mask values for Equation~\ref{eq:sft-masked-loss}. Explain if previous assistant turns act as targets.~\hyperref[sol:guided-09]{\textcolor{Sea}{\textit{Solution}}}.
+\item\label{ex:guided-09} Serialize a system message and two user-assistant exchanges, giving each reply a role marker and a closing token. First supervise both replies and their closing tokens. Then supervise only the last reply and its closing token. Which prediction columns change weight in Eq.~\ref{eq:sft-masked-loss}, and which earlier tokens remain visible?~\hyperref[sol:guided-09]{\textcolor{Sea}{\textit{Solution}}}.
 \item Create an audit table for 100 instruction examples. Categorize by task type, language, source, length, and refusal category. Identify and describe any distributional gaps in your sample that might lead to biased model performance.
 \item Construct a prompt template for generating SQL tasks. Include two automatic filters for removing low-quality examples and one validation step involving database execution to verify the accuracy of the generated queries and model answers.
 \item Document an audit plan for a self-instruction run. List your seed tasks, the similarity threshold for duplicate removal, the rules for identifying invalid generations, and the final counts of instructions and instances you expect.
 \item A model improves on a chat benchmark but performs worse at translation and math. Identify three potential causes within the training loop or data mixture, and propose one specific diagnostic test for each cause.
 \item Write three safety examples that share vocabulary but require different responses: one to be refused, one to be answered, and one requiring clarification. Explain which surface features should not drive the final decision.
-\item Compare full fine-tuning and LoRA for a specific dataset. Document the number of trainable parameters, the final checkpoint size, held-out instruction performance, and one metric measuring regression on the base model capabilities.
+\item Hold the examples and the number of optimizer updates fixed. Compare scoring all assistant turns with scoring the last turn only. Report the number of supervised targets and performance separately for initial replies and follow-up questions. Which comparison would require matching target counts as well?
 \end{enumerate}

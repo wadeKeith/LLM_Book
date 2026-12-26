@@ -9,15 +9,15 @@
 \index{pretraining}\index{objective function}\index{optimizer}
 \label{sec:pretraining-problem}
 
-Pretraining fits a broad probability distribution over text before post-training imposes task-specific behavior. For a causal decoder, each training example is a token sequence $x_{1:T}$ trained via average negative log-likelihood over predicted next tokens
+Use the prediction columns of Chapter 4. Column $t$ in sequence $b$ reads $x_{b,1:t}$ and predicts $x_{b,t+1}$. Collect the pairs $(b,t)$ with $m_{b,t}=1$ into $\mathcal{M}$, and let $M=|\mathcal{M}|>0$. The pretraining objective for this update is
 \begin{equation}
   \mathcal{L}(\theta)
   =
   -\frac{1}{M}
   \sum_{(b,t)\in \mathcal{M}}
-  \log p_{\theta}(x_{b,t} \mid x_{b,<t}),
+  \log p_{\theta}(x_{b,t+1} \mid x_{b,1:t}).
 \end{equation}
-Here $\mathcal{M}$ is the set of scored positions in the update and $M=|\mathcal{M}|$. Padding occupies storage but need not contribute a term to the loss. A prompt may contribute computation and influence the prediction of a response even if none of its own positions carries a target. This is why counting input positions, scored targets and optimizer steps answers three different questions.
+Padding can occupy a slot without providing a target. A prompt can affect a later answer through attention even when its own targets are omitted. The number of input positions, the number of loss terms and the number of optimizer steps therefore answer three different questions.
 
 A pretraining recipe couples model architecture, token budget, context length, data mixture, optimizer, numerical precision, device topology, and stopping criteria. Empirical scaling studies quantified this coupling by fitting smooth power laws relating validation loss to parameter count, dataset size, and compute~\cite{kaplan2020scaling}. Subsequent compute-optimal analyses reported that early large models used too many parameters for their token budgets, shifting practice toward training smaller models on far more tokens~\cite{hoffmann2022training}. Open release reports for the LLaMA family illustrate that model quality depends as heavily on data curation and optimization dynamics as on network topology~\cite{touvron2023llama,touvron2023llama2,dubey2024llama3}.
 
@@ -47,6 +47,40 @@ Sequence packing concatenates or slices variable-length documents into dense, fi
 Data order directly shapes the stochastic gradient trajectory. Although uniform token shuffling is straightforward to implement, modern corpora combine distinct distributions including web text, books, source code, academic papers, math, multilingual text, dialogue, and synthetic samples. Mixture weights govern both learned capabilities and gradient variance. Code and formal math exhibit sharper local predictability and different gradient norms than noisy web scrapes, while near-duplicate clusters artificially depress training loss and hurt generalization. Furthermore, leaked evaluation passages inflate downstream scores via benchmark contamination~\cite{shi2023detecting,xu2024benchmark}. Auditable runs therefore version a manifest recording mixture weights, per-source token counts, deduplication rules, quality filters, and validation splits.
 
 Construct the validation set before launching training, separating held-out data by document source rather than slicing random token windows from a shuffled stream. Random token slices from web crawls frequently share near-duplicate boilerplate with training shards. Tracking validation loss separately across general web, code, math, books, academic papers, multilingual buckets, and specialized domains turns evaluation into a diagnostic tool. When aggregate loss spikes, per-source curves help isolate whether instability stems from global learning-rate overshoot, a corrupted storage shard, or a scheduled shift in mixture weights.
+
+\subsection{Which Predictions Move the Weight?}
+\label{sec:manual-grad}
+
+Keep every lookup fixed and update only the scalar $w$ from Section~\ref{sec:manual-readout}. The 30 and 20 logits have slopes $a_t$ and $-a_t$. All other slopes vanish. For target $y_t$, write $s(y_t)=1$ for 30, $-1$ for 20 and zero otherwise. Differentiating the negative target logit and the log of the softmax denominator gives
+\[
+  g_t=\frac{\partial\ell_t}{\partial w}
+  =a_t\bigl(p_{30,t}-p_{20,t}-s(y_t)\bigr).
+\]
+For the number alone, $g_4=1/4-1/12-1=-5/6$. A single gradient descent step at rate $0.12$ raises $w$ by $0.1$. This calculation uses the full vocabulary and no momentum or weight decay. For the complete row, try predicting the signs of the other five contributions before reading Table~\ref{tab:manual-gradient}.
+
+\begin{table}[htbp]
+\caption{Six contributions at the initial weight. Loss is in nats. The last column is the derivative before averaging.}\label{tab:manual-gradient}
+\TableSetup{8}
+\begin{tabular}{@{}L{.14}L{.20}R{.19}R{.22}R{.25}@{}}
+\toprule
+\TableHead{Step} & \TableHead{Target} & \TableHead{$a_t$} & \TableHead{Loss} & \TableHead{$g_t$} \\
+\midrule
+\RowKey{1} & P     & $0$   & 2.4392 & $0$ \\
+\addlinespace[2pt]
+\RowKey{2} & R2    & $0$   & 2.4392 & $0$ \\
+\addlinespace[2pt]
+\RowKey{3} & limit & $2/3$ & 2.4595 & $+0.0739$ \\
+\addlinespace[2pt]
+\RowKey{4} & 30    & $1$   & 1.3863 & $-0.8333$ \\
+\addlinespace[2pt]
+\RowKey{5} & pages & $4/5$ & 2.4684 & $+0.1065$ \\
+\addlinespace[2pt]
+\RowKey{6} & EOS   & $2/3$ & 2.4595 & $+0.0739$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At column five, the query is zero. Averaging the visible values gives $(2+2)/5=4/5$. Raising $w$ now increases the normalizer and lowers the probability of \texttt{pages}, whose logit is fixed. This explains the positive sign. Averaging all six terms gives about $-0.0965$, quite different from dividing the fourth term by six.
 
 \subsection{Auxiliary Multi-Token Prediction}
 Standard autoregressive pretraining supervises only the immediate successor token at each position. Recent large-scale recipes sometimes attach auxiliary prediction heads that supervise tokens further ahead from intermediate hidden states. DeepSeek-V3 reports a multi-token prediction (MTP) setup in which sequential auxiliary modules predict future tokens such as $x_{t+2}$ and $x_{t+3}$ alongside the primary next-token objective~\cite{deepseek2024v3}, yielding the combined loss
@@ -115,7 +149,7 @@ Record the exact partitioning predicate, especially whether input and output emb
 
 Moment decay rates encode assumptions about non-stationary gradient noise. While $\beta_1$ commonly stays near $0.9$, large-model recipes typically lower $\beta_2$ from the original $0.999$ default to $0.95$ or $0.98$ so $\hat{v}_t$ adapts within dozens rather than thousands of steps when data mixtures or activation scales shift. In reduced precision, $\epsilon$ also prevents tiny second moments from amplifying noise into oversized steps. Meaningful optimizer comparisons therefore report the full tuple $(\beta_1,\beta_2,\epsilon)$ alongside weight decay, gradient clipping, learning-rate schedule, nominal and effective token batch sizes, and tensor precisions.
 
-Follow a single nonzero gradient through the two moving averages in Figure~\ref{fig:adam-impulse}. The first moment starts at $0.5$ after the spike and halves at each subsequent update. The second starts at $0.2$ but keeps four fifths of its value each step. The curves show raw accumulators before bias correction, so do not read their height as an update size.
+Set $(\beta_1,\beta_2)=(0.5,0.8)$ in Figure~\ref{fig:adam-impulse}. A unit gradient at step two leaves $m_2=0.5$ and $v_2=0.2$. With no further gradient, $m_4=0.125$ and $v_4=0.128$. The second accumulator has overtaken the first numerically. They measure different powers of the gradient. Neither curve is the parameter update.
 
 \begin{figure}[htbp]
 \centering
@@ -128,7 +162,7 @@ Follow a single nonzero gradient through the two moving averages in Figure~\ref{
 \index{learning-rate schedule}\index{warmup}\index{batch size}
 \label{sec:schedules-warmup-batch}
 
-A learning-rate schedule governs step sizes across the optimization trajectory. A standard three-phase profile ramps linearly from zero, decays smoothly along a half-cosine curve, and holds at a nonzero floor according to
+Number actual optimizer updates from $t=1$, as in Adam's bias correction. The point $t=0$ is only the origin of the plotted warmup line. With $0<t_w<t_d$, use the following rate for update $t$ before advancing the counter.
 \begin{equation}
 \begin{aligned}
 \eta_t &= \eta_{\max}\frac{t}{t_w}, && \text{for } t < t_w,\\
@@ -138,7 +172,7 @@ A learning-rate schedule governs step sizes across the optimization trajectory. 
 \eta_t &= \eta_{\min}, && \text{for } t > t_d.
 \end{aligned}
 \end{equation}
-Choose $t_w=10$, $t_d=90$ and $\eta_{\min}=0.1\eta_{\max}$. At update 50 the argument of the cosine is $\pi/2$, so the rate is $0.55\eta_{\max}$. At update 90 it reaches the floor. These three points, together with the first step after a restart, are useful tests of a scheduler. State whether the implementation updates the learning rate before or after the optimizer call. Otherwise two implementations can differ by one step even if they use the same formula.
+With $t_w=10$, $t_d=90$ and $\eta_{\min}=0.1\eta_{\max}$, the rates at updates 1, 10, 50 and 90 are $0.1$, $1$, $0.55$ and $0.1$ times the peak. Save a checkpoint just after update 49. If the next update on restart misses the midpoint, check which counter the scheduler restored.
 
 Eight sequences of length 8,192 contain as many positions as 64 sequences of length 1,024. They need not contain the same number of usable targets, and dense attention does more work on the longer sequences. Even at a fixed number of targets, the diversity of examples affects gradient variance. Report lengths, unique examples and target counts together.
 
@@ -289,9 +323,9 @@ Here $\eta_{\mathrm{mfu}}$ is model FLOPs utilization, $\eta_{\mathrm{pack}}$ is
 \index{mixed precision}\index{gradient accumulation}
 \label{sec:optimization-implementation-notes}
 
-Building from a single-device Transformer loop up to distributed GPT- and LLaMA-class trainers highlights strict ordering invariants across codebases. Clear gradient buffers before each accumulation cycle, normalize each micro-batch loss by total active loss tokens across the global step before calling backward, unscale FP16 gradients if applicable, compute and clip global gradient norm once per optimizer step, advance AdamW and the learning-rate scheduler together, checkpoint full optimizer and RNG states atomically, and log both nominal tokens per second and active loss tokens per step. Under distributed data or tensor parallelism, restrict console and dashboard writes to rank zero while enforcing identical random seeds, disjoint shard assignments, and synchronized collective barriers across every worker.
+Suppose the first microbatch is ready, but the loader has not produced the last one. We cannot yet know the total number of scored targets. One option is to buffer the masks and count first. Another is to backpropagate each sum of losses, accumulating gradients and target counts separately. On a single device, divide the final gradient sum by the final count. Skip an update with no targets. Chapter 7 accounts for the reduction across replicas.
 
-Subtle indexing and normalization defects frequently pass unit tests without crashing while degrading learned weights. Off-by-one target shifting leaks the current input token into causal supervision, collapsing training loss near zero while producing useless autoregressive generations. Leaving pad tokens unmasked rewards the network for predicting filler symbols and distorts batch token counts. Dividing gradients by $G$ only on rank-local micro-steps when active token counts vary across sequences introduces biased gradient weighting and changes effective step size whenever $B_{\mu}$ or $G$ changes. Evaluating validation splits with active dropout or reshuffled shards injects artificial variance into tracking curves, while executing an unscaled flush update on leftover partial micro-batches at epoch boundaries spikes gradient variance.
+When using loss scaling, keep the scale fixed over the accumulation window~\cite{pytorch2026ampaccum}. Undo the scale once, apply any remaining target normalization and clip the resulting global gradient before taking the optimizer step. A partial last window uses its actual count. If overflow cancels the step, record the skipped update and keep a schedule indexed by successful updates on the same clock.
 
 \section{Key Terms}
 \label{sec:optimization-key-terms}
@@ -303,8 +337,9 @@ Subtle indexing and normalization defects frequently pass unit tests without cra
 \item[FP8 scaling] Mapping higher-precision tensors into eight-bit dynamic ranges via per-tensor, channel, or block scale factors prior to FP8 matrix multiplication.
 \item[MFU] Model FLOPs utilization, defined as the ratio of achieved model-architecture floating-point operations per second to theoretical hardware peak rate.
 \item[Multi-token prediction] An auxiliary pretraining objective supervising tokens two or more steps ahead from shared representations to enrich features or enable speculative decoding.
-\item[Packed sequence] A dense, fixed-length training sequence constructed by concatenating or slicing variable-length documents to eliminate padding waste.
-\item[Warmup] An initial schedule phase ramping learning rate gradually from zero while adaptive second-moment buffers and activation variances stabilize.
+\item[Packed sequence] Several documents or fragments stored in a shared row, with boundaries used to define permitted attention links and scored targets.
+
+\item[Warmup] The initial interval in which the learning rate increases toward a prescribed peak. Check the rate used by the first actual optimizer update.
 \end{description}
 
 \Needspace{32\baselineskip}

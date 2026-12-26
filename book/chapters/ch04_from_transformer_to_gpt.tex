@@ -9,7 +9,7 @@
 \index{decoder-only Transformer}\index{Transformer!decoder-only}\index{autoregressive generation}
 \label{sec:decoder-only-contract}
 
-Imagine calling the same decoder with a complete sentence and with its first three tokens. With dropout disabled and identical position IDs, the two runs should give the same next-token distribution at position three. A GPT-style decoder enforces that constraint by masking future positions in every layer. Repeated application of the conditional probability rule gives
+Evaluate a sentence once in full and once up to its third token. Use a causal decoder with fixed weights, no dropout and identical positions and masks for the shared prefix. Provided no other operation mixes in later tokens, the two distributions at position three agree up to numerical error. This is the property we want from a model of the conditional factors in the chain rule
 \begin{equation}
   p_{\theta}(x_{1:T}) =
   \prod_{t=1}^{T} p_{\theta}(x_t \mid x_{<t}).
@@ -29,14 +29,14 @@ Training pipelines normally slice a tokenized corpus into contiguous chunks of $
   \mathrm{input} = x_{1:T}, \qquad
   \mathrm{label} = x_{2:T+1}.
 \end{equation}
-At position $t$ in row $b$, the logit vector $z_{b,t}$ predicts the target $y_{b,t}=x_{b,t+1}$. Stacking the vectors yields an array of shape $B\times T\times V$, where $V$ counts vocabulary entries. With a binary loss mask $m$, the token-averaged cross-entropy is
+In row $b$, the vector $z_{b,t}$ contains one unnormalized score, or logit, for each vocabulary ID from zero through $V-1$. Its target is $y_{b,t}=x_{b,t+1}$. Stacking the vectors gives shape $(B,T,V)$. A binary weight $m_{b,t}$ selects a prediction column. The token mean over the selected columns is
 \begin{equation}
   \mathcal{L}(\theta)
   = -\frac{1}{N_{\mathrm{valid}}}
     \sum_{b=1}^{B}\sum_{t=1}^{T}
       m_{b,t}\log
       \frac{\exp z_{b,t,y_{b,t}}}
-           {\sum_{v=1}^{V}\exp z_{b,t,v}},
+           {\sum_{v=0}^{V-1}\exp z_{b,t,v}},
   \label{eq:gpt-cross-entropy}
 \end{equation}
 where $N_{\mathrm{valid}}=\sum_{b,t}m_{b,t}$ must be positive. The formula assumes every $y_{b,t}$ is a valid vocabulary index. If the loader uses a sentinel such as $\texttt{-100}$ for an ignored label, skip the lookup at that position. Multiplication by zero cannot undo an invalid index operation.
@@ -74,7 +74,7 @@ Instantiating a minimal GPT decoder requires fixing the vocabulary size $V$, max
 \item Update the hidden state across $L$ sequential causal attention and MLP blocks.
 \item Apply a final normalization layer to the output hidden states.
 \item Multiply the normalized states by the unembedding matrix to produce vocabulary logits at each position.
-\item Evaluate masked cross-entropy between position-$t$ logits and position-$(t+1)$ labels whenever targets are provided.
+\item If labels are available, score row $t$ against $y_t=x_{t+1}$. When the loader already supplies shifted targets, consume its column $t$ without shifting again.
 \end{enumerate}
 
 Modern GPT implementations place layer normalization on each sublayer input rather than on the residual sum, computing
@@ -135,7 +135,7 @@ Autoregressive generation converts the same conditional distribution learned und
 \end{equation}
 parameterized by a scalar temperature $\tau>0$. Values below 1 concentrate probability mass on the highest-scoring tokens, whereas values above 1 spread mass toward the tail. How a given temperature alters output diversity depends jointly on the sharpness of the model's raw logits, prompt specificity, vocabulary granularity, and any active tail-truncation filter.
 
-Sort the vocabulary in decreasing order of probability. Top-$k$ retains the first $k$ entries. Nucleus sampling retains the shortest prefix whose mass reaches a threshold $p$~\cite{holtzman2020curious}. Both rules divide the retained probabilities by their sum. With temperature applied first, a change in temperature can also change the size of the nucleus.
+Sort by decreasing probability and specify a tie rule, for example increasing token ID. Top-$k$ retains the first $k$ entries. Nucleus sampling takes the shortest prefix whose mass reaches $p$~\cite{holtzman2020curious}. Both renormalize the retained mass. With probabilities $(0.50,0.25,0.25)$ and $p=0.70$, one of the tied entries survives. A rule that retains every tie at the boundary keeps all three tokens instead.
 
 Repetition penalties act on scores before the next draw~\cite{keskar2019ctrl}. In one common convention a penalty factor above one divides positive scores of seen tokens and multiplies negative scores. Dividing a negative score would move it toward zero and could make repetition more likely. Test a positive and a negative logit separately, and include a case where the correct output repeats an identifier.
 
@@ -174,6 +174,26 @@ Suppose A and B are the only choices and their logit gap is $\ln 4$. Figure~\ref
 \caption{Probability under a two-token softmax. Positive temperature changes the odds while preserving the order of the logits.}\label{fig:temperature-curves}
 \end{figure}
 
+\subsection{Two Probabilities for the Same Answer}
+\label{sec:manual-readout}
+
+What probability does the manual decoder assign to 30? The readout uses the first coordinate $a_t$ of head A. Head B remains a control. Let $b_0=w=\ln(3)/2$ initially. In the following equations the subscripts 20 and 30 name the printed symbols, whose IDs are 6 and 7. Set
+\[
+   z_{30}=b_0+w a_t,\qquad z_{20}=b_0-w a_t,\qquad z_{\mathrm{other}}=0 .
+\]
+At the fourth prediction $a_4=1$. Exponentiation assigns mass 3 to 30, mass 1 to 20 and mass 1 to each of the other eight symbols, including PAD. Suppressing a padding target in the loss does not automatically remove its class from the output distribution.
+
+Figure~\ref{fig:manual-mass} gives two correct answers to the probability question. Unrestricted sampling assigns $3/12$ to 30. If the user interface allows exactly the two numbers, condition on this event and obtain $3/4$. The corresponding losses for a target of 30 are $\ln 4$ and $\ln(4/3)$. They describe different prediction tasks.
+
+\begin{figure}[htbp]
+\centering
+\FigManualMass{}
+\Description{A row of twelve equal masses gives three to 30, one to 20 and eight to the remaining symbols. Restricting the output to two numbers retains the first four units.}
+\caption{Only the allowed set changes. Each tile represents one unit of unnormalized mass. Both rows use the same logits.}\label{fig:manual-mass}
+\end{figure}
+
+Try substituting top-two sampling for the numeric restriction. Nine symbols tie for second place. Under the increasing-ID rule, PAD wins the tie and 20 disappears. Checking the size of the allowed set would miss this error. Inspect its members.
+
 \section{Efficient Attention and Generation}
 \index{FlashAttention}\index{KV cache}\index{efficient attention}
 \label{sec:gpt-efficient-attention-generation}
@@ -189,7 +209,7 @@ Read Figure~\ref{fig:cache-clock} from top to bottom. The first call processes t
 \caption{The cache lags the emitted sequence by the most recent choice. Each cell names the token whose keys and values occupy that position.}\label{fig:cache-clock}
 \end{figure}
 
-Minimal educational scripts sometimes omit the KV cache to keep the forward pass stateless. Each iteration slices the running sequence to its trailing \texttt{block\_size} tokens, executes a full causal pass, extracts the logit vector at the final time step, rescales by temperature, applies optional top-$k$ masking, samples one token ID, appends it to the sequence, and repeats. Although useful for verifying numerical equivalence against training logits, this uncached loop wastes FLOPs by recomputing historical activations and still locks the experiment to a specific ordering of temperature scaling and truncation.
+For a reference calculation, recompute the entire prefix at each step and compare its last logits with the cached result before sampling. Use the same visible tokens, positions and attention window. Recomputing only the last $W$ tokens from scratch can disagree with evicting keys older than $W$ steps. In a multilayer decoder, a retained key may already encode information from an evicted token.
 
 For a standard multi-head decoder storing uncompressed activations, the KV cache occupies
 \begin{equation}
@@ -199,7 +219,7 @@ For a standard multi-head decoder storing uncompressed activations, the KV cache
 \end{equation}
 The factor of two counts keys and values. The other factors count sequences $B$, layers $L$, cached tokens per sequence $T$, heads $H$, and coordinates per head $d_h$. If requests have different lengths, replace $BT$ by the sum of their cached lengths to estimate useful payload. Allocated memory also depends on the storage layout.
 
-Even during parallel prefill or training, naive attention materializes an $O(T^2)$ score matrix in off-chip high-bandwidth memory (HBM). FlashAttention eliminates that memory bottleneck by tiling queries, keys, and values into on-chip SRAM blocks and accumulating exact softmax normalizers incrementally in a single fused kernel~\cite{dao2022flashattention}. Rather than approximating attention weights with sparse or low-rank surrogates, this IO-aware schedule computes the exact causal softmax distribution up to floating-point rounding while slashing HBM traffic. Distinguishing exact kernel reorganizations from approximate attention variants matters whenever experiments compare perplexity or long-context recall across implementations.
+A naive prefill can write a score matrix with $T^2$ entries per head to high-bandwidth memory and read it back for normalization. FlashAttention tiles the work and rescales partial sums as in Chapter 3~\cite{dao2022flashattention}. This saves transfers associated with the full matrix. It still reads the inputs and performs dense pairwise arithmetic. Whether the kernel limits end-to-end latency is a separate measurement.
 
 Production serving throughput further depends on how a runtime schedules requests around KV memory. Continuous batching splices incoming prompts into active decode batches as earlier sequences hit stop tokens, raising compute occupancy at the cost of paged or non-contiguous cache indexing and per-row stop tracking. Prefix caching shares computed KV blocks across requests that start with identical system instructions, provided tokenization and template formatting match byte for byte. Quantizing cached keys and values to 8-bit or 4-bit formats halves or quarters memory traffic yet can degrade retrieval precision over multi-thousand-token spans. Architectural choices such as maximum context length, grouped-query head reductions, and tokenizer compression directly govern these serving bottlenecks.
 
@@ -224,14 +244,10 @@ Every evaluation report should record the exact tokenizer version, maximum conte
 \index{chat template}\index{role token}\index{stop sequence}\index{tool-call schema}
 \label{sec:gpt-interface-contracts}
 
-Turning a pretrained causal language model into a multi-turn assistant requires more than fine-tuning on question-answer pairs. Dialogue behavior depends on strict agreement among special tokens, turn delimiters, training loss masks, stop sequences, and the inference parser. When a multi-turn transcript is flattened into a single token stream such as
-\begin{equation}
-  s = \langle \mathrm{system}\rangle u_0
-      \langle \mathrm{user}\rangle u_1
-      \langle \mathrm{assistant}\rangle a_1
-      \cdots,
-\end{equation}
-the training pipeline must set $m_{b,t}=1$ on assistant response spans and turn-ending tokens while masking system prompts, user turns, and injected tool outputs with $m_{b,t}=0$. Treat this serialization format as a strict binary protocol between training and deployment. Omitting a newline after a role tag or swapping an end-of-turn token at serving time shifts the conditioned token prefix away from the fine-tuning distribution and degrades response quality without altering a single weight.\index{API}
+\index{API}
+For a chat API, the template fixes the prefix presented at the first answer prediction. If the last input is an assistant marker, the next logit row must predict the first answer token. A newline after that marker changes the input. Compare the last few IDs produced by training and deployment before investigating the model weights.
+
+Which predictions should be scored is a separate choice. For example, on the manual row, keeping only columns four through six treats the number, the unit and EOS as the response. Chapter 9 considers how to make that choice when there are several assistant turns in one record.
 
 \section{Key Terms}
 \label{sec:chapter-four-key-terms}
@@ -251,11 +267,11 @@ the training pipeline must set $m_{b,t}=1$ on assistant response spans and turn-
 \label{sec:chapter-four-exercises}
 
 \begin{enumerate}
-\item\label{ex:guided-04} Given a flat array of 17 token IDs and sequence length $T=8$, slice two training examples under the $T+1$ window rule and write out the exact input indices, shifted target indices, and binary loss-mask values for any unfilled positions.~\hyperref[sol:guided-04]{\textcolor{Sea}{\textit{Solution}}}.
+\item\label{ex:guided-04} A flat array has 17 tokens indexed 0 through 16. Use windows of nine tokens and stride eight, starting at zero. All transitions are valid. Write both eight-token input rows, their target indices and loss masks. Which token occurs in both windows, and how many times is it scored?~\hyperref[sol:guided-04]{\textcolor{Sea}{\textit{Solution}}}.
 \item Code a single causal GPT block in Python with explicit tensor-shape assertions after embedding, attention, MLP, final layer normalization, and unembedding, verifying output shapes $B \times T \times V$ on a parallel training batch and $B \times 1 \times V$ during one cached decode step.
 \item Train a small character-level causal decoder on a public-domain book, plot smoothed training and validation cross-entropy over steps, and diagnose one curve pattern indicating memorization alongside one pattern exposing a target-shift bug.
 \item Holding prompt text, model weights, token budget, and stop tokens constant, run greedy search, pure temperature sampling, top-$k$, and top-$p$ across five random seeds, then tabulate repetition rates and output variance across seeds.
 \item Write explicit zero-shot, one-shot, and few-shot prompt templates for a multi-class text classification dataset, specifying turn delimiters, demonstration selection rules, verbalizer parsing, and whether candidate label log-probabilities use raw sums or length normalization.
 \item Implement a CTRL-style repetition penalty inside an autoregressive sampling loop, document whether prompt tokens enter the penalized set and its execution order relative to temperature and truncation, and exhibit a prompt where discounting breaks valid syntax or naming.
-\item Calculate exact KV-cache memory in gigabytes ($10^9$ bytes and $2^{30}$ GiB) for a 24-layer decoder with $B=8$, $T=4096$, $H=16$, $d_h=64$ stored in 2-byte bfloat16, then recompute the footprint when grouped-query attention retains only 4 key-value heads per layer.
+\item A prompt has four tokens. The model emits three more, stopping immediately after the third. Count the token positions processed by a decoder layer with full-prefix replay and with caching. Then count the visible query-key pairs per head in each case, including the prefill. Assume a triangular causal mask and no padding.
 \end{enumerate}

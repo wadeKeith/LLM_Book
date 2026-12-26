@@ -18,7 +18,7 @@ CHKTEX_REVIEW_MUTES := -n1 -n2 -n12 -n13 -n24 -n38
 PLACEHOLDER_CHECK := TODO|FIXME|TBD|XXX|\?\?\?|待补|lorem|dummy|citation needed|cite needed
 VISUAL_AUDIT_DIR ?= /tmp/llm_book_visual_audit
 VISUAL_AUDIT_DPI ?= 130
-VISUAL_AUDIT_EXPECTED_PNGS ?= 608
+VISUAL_AUDIT_EXPECTED_PNGS ?= 627
 BILINGUAL_PRINT_DIR ?= /tmp/llm_book_bilingual_print
 BILINGUAL_PRINT_TEX := $(BILINGUAL_PRINT_DIR)/book_bilingual_print.tex
 
@@ -66,7 +66,7 @@ atlas: english zh
 	$(PYTHON) scripts/render_atlas.py
 	$(LATEXMK_RUN) -xelatex -interaction=nonstopmode -halt-on-error atlas.tex
 	cd $(BOOK_DIR) && if $(RG) -n "$(LOG_HARD_CHECK)|$(LOG_LAYOUT_CHECK)|Overfull .vbox|Missing character" atlas.log; then exit 1; fi
-	$(PDFINFO) $(BOOK_DIR)/atlas.pdf | $(RG) '^Pages: +143$$'
+	$(PDFINFO) $(BOOK_DIR)/atlas.pdf | $(RG) '^Pages: +153$$'
 
 covers: atlas
 	$(PDFTOPPM) -f 1 -l 1 -singlefile -png -r 144 $(BOOK_DIR)/book.pdf assets/cover-en
@@ -74,14 +74,14 @@ covers: atlas
 	$(PDFTOPPM) -f 1 -l 1 -singlefile -png -r 144 $(BOOK_DIR)/atlas.pdf assets/cover-atlas
 
 previews: covers
-	$(PDFTOPPM) -singlefile -r 216 -png -f 21 -l 21 -x 303 -W 1230 -y 519 -H 543 $(BOOK_DIR)/atlas.pdf assets/attention-zh
-	$(PDFTOPPM) -singlefile -r 216 -png -f 21 -l 21 -x 303 -W 1230 -y 1401 -H 543 $(BOOK_DIR)/atlas.pdf assets/attention-en
-	$(PDFTOPPM) -singlefile -r 216 -png -f 59 -l 59 -x 303 -W 1230 -y 534 -H 522 $(BOOK_DIR)/atlas.pdf assets/serving-zh
-	$(PDFTOPPM) -singlefile -r 216 -png -f 59 -l 59 -x 303 -W 1230 -y 1416 -H 522 $(BOOK_DIR)/atlas.pdf assets/serving-en
-	$(PDFTOPPM) -singlefile -r 216 -png -f 121 -l 121 -x 303 -W 1230 -y 483 -H 618 $(BOOK_DIR)/atlas.pdf assets/memory-zh
-	$(PDFTOPPM) -singlefile -r 216 -png -f 121 -l 121 -x 303 -W 1230 -y 1365 -H 618 $(BOOK_DIR)/atlas.pdf assets/memory-en
-	$(PDFTOPPM) -singlefile -r 216 -png -f 130 -l 130 -x 303 -W 1230 -y 492 -H 603 $(BOOK_DIR)/atlas.pdf assets/calibration-zh
-	$(PDFTOPPM) -singlefile -r 216 -png -f 130 -l 130 -x 303 -W 1230 -y 1371 -H 603 $(BOOK_DIR)/atlas.pdf assets/calibration-en
+	$(PDFTOPPM) -singlefile -r 216 -png -f 22 -l 22 -x 303 -W 1230 -y 519 -H 543 $(BOOK_DIR)/atlas.pdf assets/attention-zh
+	$(PDFTOPPM) -singlefile -r 216 -png -f 22 -l 22 -x 303 -W 1230 -y 1401 -H 543 $(BOOK_DIR)/atlas.pdf assets/attention-en
+	$(PDFTOPPM) -singlefile -r 216 -png -f 63 -l 63 -x 303 -W 1230 -y 534 -H 522 $(BOOK_DIR)/atlas.pdf assets/serving-zh
+	$(PDFTOPPM) -singlefile -r 216 -png -f 63 -l 63 -x 303 -W 1230 -y 1416 -H 522 $(BOOK_DIR)/atlas.pdf assets/serving-en
+	$(PDFTOPPM) -singlefile -r 216 -png -f 128 -l 128 -x 303 -W 1230 -y 483 -H 618 $(BOOK_DIR)/atlas.pdf assets/memory-zh
+	$(PDFTOPPM) -singlefile -r 216 -png -f 128 -l 128 -x 303 -W 1230 -y 1365 -H 618 $(BOOK_DIR)/atlas.pdf assets/memory-en
+	$(PDFTOPPM) -singlefile -r 216 -png -f 139 -l 139 -x 303 -W 1230 -y 492 -H 603 $(BOOK_DIR)/atlas.pdf assets/calibration-zh
+	$(PDFTOPPM) -singlefile -r 216 -png -f 139 -l 139 -x 303 -W 1230 -y 1371 -H 603 $(BOOK_DIR)/atlas.pdf assets/calibration-en
 
 check: english zh
 	cd $(BOOK_DIR) && if $(RG) -n "$(LOG_HARD_CHECK)" book.log book_zh.log; then exit 1; fi
@@ -180,6 +180,7 @@ exercise-quality-check:
 
 reproducibility-check:
 	$(PYTHON) scripts/check_reproducibility_records.py
+	$(PYTHON) examples/manual.py
 
 index-check: all
 	$(PYTHON) scripts/check_index_quality.py
@@ -242,8 +243,8 @@ chktex-review:
 visual-audit: all
 	rm -rf "$(VISUAL_AUDIT_DIR)"
 	mkdir -p "$(VISUAL_AUDIT_DIR)"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 1 -l 298 book.pdf "$(VISUAL_AUDIT_DIR)/en_pages"
-	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 1 -l 310 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_pages"
+	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 1 -l 308 book.pdf "$(VISUAL_AUDIT_DIR)/en_pages"
+	cd $(BOOK_DIR) && $(PDFTOPPM) -png -r $(VISUAL_AUDIT_DPI) -f 1 -l 319 book_zh.pdf "$(VISUAL_AUDIT_DIR)/zh_pages"
 	actual="$$(find "$(VISUAL_AUDIT_DIR)" -maxdepth 1 -type f -name '*.png' | wc -l | tr -d ' ')"; \
 	if [ "$$actual" != "$(VISUAL_AUDIT_EXPECTED_PNGS)" ]; then \
 		echo "visual audit PNG count $$actual, expected $(VISUAL_AUDIT_EXPECTED_PNGS)" >&2; \

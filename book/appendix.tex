@@ -88,13 +88,13 @@ These worked checks use the numbering within each chapter. For open-ended exerci
 \Needspace{7\baselineskip}
 \begin{samepage}
 \medskip\par\noindent\phantomsection\label{sol:guided-08}
-\hyperref[ex:guided-08]{\textbf{\color{Sea}Chapter 8, Exercise 1}}\quad For each token the cache uses $2\times32\times8\times128\times2=131{,}072$ bytes. There are $24\times4096=98{,}304$ active tokens. Their product is 12,884,901,888 bytes, or 12 GiB. With one KV head the payload is 1,610,612,736 bytes, or 1.5 GiB. The eightfold reduction applies only to the KV tensors.\par
+\hyperref[ex:guided-08]{\textbf{\color{Sea}Chapter 8, Exercise 1}}\quad Each position uses $2\times32\times8\times128\times2=131{,}072$ bytes. The initial payload is $24\times4096\times131{,}072$ bytes, or 12 GiB. All blocks are full. The next 24 positions need 24 new blocks, or 48 MiB. Only 3 MiB holds new values and keys. With one KV head, divide each quantity by eight to get 1.5 GiB, 6 MiB and 0.375 MiB.\par
 \end{samepage}
 
 \Needspace{7\baselineskip}
 \begin{samepage}
 \medskip\par\noindent\phantomsection\label{sol:guided-09}
-\hyperref[ex:guided-09]{\textbf{\color{Sea}Chapter 9, Exercise 1}}\quad Represent the system, two users and two assistant replies by $S,U_1,A_1,U_2,A_2$. Supervise both replies and their closing markers, giving the five spans weights $(0,0,1,0,1)$. Within a reply span, keep the role prefix at zero. For final-turn-only training the span weights become $(0,0,0,0,1)$. In both versions earlier replies remain visible. Shift these target weights when aligning them with the logit rows.\par
+\hyperref[ex:guided-09]{\textbf{\color{Sea}Chapter 9, Exercise 1}}\quad Use one token per symbol in $S,U_1,A,x,E,U_2,A,y,E$. The reply targets are at positions $4,5,8,9$, so score prediction columns $3,4,7,8$. For the last reply alone, keep columns $7,8$. The first reply remains visible. Each A predicts the first content token while the role marker itself is never a scored target.\par
 \end{samepage}
 
 \Needspace{7\baselineskip}
@@ -136,13 +136,13 @@ These worked checks use the numbering within each chapter. For open-ended exerci
 \Needspace{7\baselineskip}
 \begin{samepage}
 \medskip\par\noindent\phantomsection\label{sol:guided-16}
-\hyperref[ex:guided-16]{\textbf{\color{Sea}Chapter 16, Exercise 4}}\quad Suppose a blinded comparison yields eleven wins, five losses and four ties on twenty independent questions. Giving a tie half credit produces $(11+4/2)/20=0.65$. Discarding ties gives $11/16=0.6875$ and answers a different question. For the first convention, resample twenty complete question records with replacement, recompute the score, and use the 2.5th and 97.5th percentiles of the replicate scores. Retain both answers within each draw.\par
+\hyperref[ex:guided-16]{\textbf{\color{Sea}Chapter 16, Exercise 4}}\quad Half credit gives $(11+4/2)/20=0.65$. Excluding ties gives $11/16=0.6875$. Draw 20 questions with replacement, carrying both replies and the judgment together. Average the scores $1$, $1/2$ or $0$ in each replicate. For a 95\% interval take the 2.5th and 97.5th percentiles over many replicates. Excluding ties instead gives a random denominator, zero for an all-tie draw. With dependent prompts, resample independent clusters such as manuals.\par
 \end{samepage}
 
 \Needspace{7\baselineskip}
 \begin{samepage}
 \medskip\par\noindent\phantomsection\label{sol:guided-17}
-\hyperref[ex:guided-17]{\textbf{\color{Sea}Chapter 17, Exercise 1}}\quad Use one decoder layer and four known tokens. Compare its final logits with and without a three-token prefix cache. Account for $2H_{\mathrm{kv}}d_h\,s$ bytes per stored token for this layer. First shift the final query's logical position by one while preserving its content. Then restore the position and change the mask alignment. The two failures may leave the tensor shapes unchanged. Their visible key sets distinguish them.\par
+\hyperref[ex:guided-17]{\textbf{\color{Sea}Chapter 17, Exercise 1}}\quad For $T$ cached positions, $H_{\mathrm{kv}}$ KV heads of width $d_h$ and $s$ bytes per element, one layer stores $2TH_{\mathrm{kv}}d_h s=2\times4\times1\times2\times2=32$ bytes. Compare the final query with a fresh pass. In the R2 slot, reversing the value sign flips $a_4$ to $-1$ without changing the weights. Zeroing the key changes its attention weight from $1/2$ to $1/4$ and gives $a_4=1/2$.\par
 \end{samepage}
 
 \section{Source Provenance}
